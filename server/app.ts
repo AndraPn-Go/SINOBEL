@@ -6,6 +6,9 @@ import { AppError, correlationId, errorHandler } from './middleware/security';
 import { createAuditLogsRouter } from './routes/auditLogs';
 import { createAuthRouter } from './routes/auth';
 import { createHealthRouter } from './routes/health';
+import { createKategoriRouter } from './routes/kategori';
+import { createNegaraMitraRouter } from './routes/negaraMitra';
+import { createUsersRouter } from './routes/users';
 
 export function createApp(db: DbAdapter, config: AppConfig): Express {
   const app = express();
@@ -20,6 +23,9 @@ export function createApp(db: DbAdapter, config: AppConfig): Express {
 
   app.use('/api/health', createHealthRouter(db, config));
   app.use('/api/auth', createAuthRouter(db, config));
+  app.use('/api/kategori', createKategoriRouter(db));
+  app.use('/api/negara-mitra', createNegaraMitraRouter(db));
+  app.use('/api/users', createUsersRouter(db));
   app.use('/api/audit-logs', createAuditLogsRouter(db));
 
   app.use('/api', (_req, _res, next) => {
