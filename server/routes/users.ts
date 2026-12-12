@@ -32,7 +32,10 @@ const usernameSchema = z
 const passwordSchema = z
   .string()
   .min(8, 'Kata sandi minimal 8 karakter.')
-  .max(200, 'Kata sandi maksimal 200 karakter.');
+  .max(200, 'Kata sandi maksimal 200 karakter.')
+  .refine((v) => v.replace(/\s+/g, '').length >= 8, {
+    message: 'Kata sandi minimal 8 karakter non-spasi.',
+  });
 
 const createUserSchema = z.object({
   username: usernameSchema,
@@ -362,6 +365,22 @@ export function createUsersRouter(db: DbAdapter): Router {
            WHERE user_id = $1 AND revoked_at IS NULL`,
           [target.id],
         );
+      } else if (payload.password !== undefined) {
+        if (target.id === actor.id && req.sessionTokenHash) {
+          await tx.query(
+            `UPDATE user_sessions
+             SET revoked_at = NOW()
+             WHERE user_id = $1 AND revoked_at IS NULL AND token_hash <> $2`,
+            [target.id, req.sessionTokenHash],
+          );
+        } else {
+          await tx.query(
+            `UPDATE user_sessions
+             SET revoked_at = NOW()
+             WHERE user_id = $1 AND revoked_at IS NULL`,
+            [target.id],
+          );
+        }
       }
 
       const row = updateRes.rows[0];

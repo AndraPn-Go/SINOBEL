@@ -1,5 +1,5 @@
 import { Activity, Edit3, RefreshCw, ShieldAlert, UserPlus, Users } from 'lucide-react';
-import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ROLE_CODES, ROLE_LABELS } from '@shared/constants';
 import type { AuditLogDTO, RoleCode, UserAdminDTO } from '@shared/types';
@@ -69,8 +69,14 @@ export function UsersAdminPage() {
   const [form, setForm] = useState<UserFormState>(createEmptyUserForm);
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
+  const [tableError, setTableError] = useState<string | null>(null);
+  const [tableSuccess, setTableSuccess] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+
+  const auditAbortRef = useRef<AbortController | null>(null);
+  const auditReqIdRef = useRef<number>(0);
+  const prevAuditFilterRef = useRef<string>(auditActionFilter);
 
   const loadUsers = useCallback(async () => {
     if (!isAdmin) return;
@@ -94,6 +100,11 @@ export function UsersAdminPage() {
   const loadAuditLogs = useCallback(
     async (targetPage: number, actionFilter: string) => {
       if (!isAdmin) return;
+      auditAbortRef.current?.abort();
+      const controller = new AbortController();
+      auditAbortRef.current = controller;
+      const reqId = ++auditReqIdRef.current;
+
       setAuditLoading(true);
       setAuditError(null);
 
@@ -105,17 +116,32 @@ export function UsersAdminPage() {
         if (actionFilter.trim()) {
           params.set('action', actionFilter.trim());
         }
-        const res = await apiFetch<AuditLogsResponse>(`/api/audit-logs?${params.toString()}`);
+        const res = await apiFetch<AuditLogsResponse>(`/api/audit-logs?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted || reqId !== auditReqIdRef.current) {
+          return;
+        }
         setAuditLogs(res.items);
         setAuditTotal(res.total);
       } catch (err) {
+        if (
+          (err instanceof DOMException && err.name === 'AbortError') ||
+          (err instanceof Error && err.name === 'AbortError') ||
+          controller.signal.aborted ||
+          reqId !== auditReqIdRef.current
+        ) {
+          return;
+        }
         if (err instanceof ApiError) {
           setAuditError(err.message);
         } else {
           setAuditError('Gagal memuat log aktivitas sistem.');
         }
       } finally {
-        setAuditLoading(false);
+        if (!controller.signal.aborted && reqId === auditReqIdRef.current) {
+          setAuditLoading(false);
+        }
       }
     },
     [isAdmin],
@@ -128,9 +154,28 @@ export function UsersAdminPage() {
   }, [isAdmin, loadUsers]);
 
   useEffect(() => {
-    if (isAdmin && activeTab === 'audit') {
-      void loadAuditLogs(auditPage, auditActionFilter);
+    if (!isAdmin || activeTab !== 'audit') {
+      return;
     }
+
+    const filterChanged = prevAuditFilterRef.current !== auditActionFilter;
+    prevAuditFilterRef.current = auditActionFilter;
+
+    if (!filterChanged) {
+      void loadAuditLogs(auditPage, auditActionFilter);
+      return () => {
+        auditAbortRef.current?.abort();
+      };
+    }
+
+    const timer = window.setTimeout(() => {
+      void loadAuditLogs(auditPage, auditActionFilter);
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timer);
+      auditAbortRef.current?.abort();
+    };
   }, [isAdmin, activeTab, auditPage, auditActionFilter, loadAuditLogs]);
 
   if (!isAdmin) {
@@ -167,6 +212,8 @@ export function UsersAdminPage() {
     });
     setFormError(null);
     setFormSuccess(null);
+    setTableError(null);
+    setTableSuccess(null);
   };
 
   const handleCancelEdit = () => {
@@ -179,6 +226,8 @@ export function UsersAdminPage() {
     event.preventDefault();
     setFormError(null);
     setFormSuccess(null);
+    setTableError(null);
+    setTableSuccess(null);
 
     const username = form.username.trim();
     const fullName = form.full_name.trim();
@@ -280,15 +329,18 @@ export function UsersAdminPage() {
     }
 
     setTogglingId(target.id);
-    setFormError(null);
-    setFormSuccess(null);
+    setTableError(null);
+    setTableSuccess(null);
 
     try {
       const updated = await apiFetch<UserAdminDTO>(`/api/users/${target.id}`, {
         method: 'PATCH',
         body: JSON.stringify({ is_active: !target.is_active }),
       });
-      setFormSuccess(
+      if (editingId === target.id) {
+        setForm((prev) => ({ ...prev, is_active: updated.is_active }));
+      }
+      setTableSuccess(
         `Status akun ${updated.username} diubah menjadi ${
           updated.is_active ? 'Aktif' : 'Nonaktif'
         }.`,
@@ -296,9 +348,9 @@ export function UsersAdminPage() {
       await loadUsers();
     } catch (err) {
       if (err instanceof ApiError) {
-        setFormError(err.message);
+        setTableError(err.message);
       } else {
-        setFormError('Gagal memperbarui status aktif pengguna.');
+        setTableError('Gagal memperbarui status aktif pengguna.');
       }
     } finally {
       setTogglingId(null);
@@ -408,6 +460,18 @@ export function UsersAdminPage() {
               dapat menonaktifkan atau menurunkan peran akun Anda sendiri maupun satu-satunya
               Administrator aktif.
             </Alert>
+
+            {tableError ? (
+              <Alert variant="error" title="Gagal Mengubah Status Pengguna">
+                {tableError}
+              </Alert>
+            ) : null}
+
+            {tableSuccess ? (
+              <Alert variant="success" title="Status Pengguna Diperbarui">
+                {tableSuccess}
+              </Alert>
+            ) : null}
 
             <Card className="overflow-hidden">
               <div className="border-b border-slate-200 px-5 py-3.5">

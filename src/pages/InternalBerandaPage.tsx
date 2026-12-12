@@ -87,7 +87,9 @@ export function InternalBerandaPage() {
       } else if (user.role === 'PIMPINAN') {
         queuePromise = Promise.all([
           apiFetch<NominasiListResponse>('/api/nominasi?status_alur=TERVERIFIKASI&limit=5'),
-          apiFetch<NominasiListResponse>('/api/nominasi?disposisi_status=SELESAI&limit=10'),
+          apiFetch<NominasiListResponse>(
+            '/api/nominasi?status_alur=DISPOSISI_DIPROSES&disposisi_status=SELESAI&limit=10',
+          ),
         ]).then(([terverifikasi, selesai]) => {
           const readyEndorse = (selesai?.items ?? []).filter(
             (item) => item.status_alur === 'DISPOSISI_DIPROSES',

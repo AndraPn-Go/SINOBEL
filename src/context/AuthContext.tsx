@@ -74,6 +74,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     try {
       await apiFetch<{ ok: boolean }>('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Clear local session state even if logout request fails
     } finally {
       setUser(null);
     }

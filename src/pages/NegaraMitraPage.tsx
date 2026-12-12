@@ -58,6 +58,8 @@ export function NegaraMitraPage() {
   const [form, setForm] = useState<NegaraFormState>(createEmptyForm);
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
+  const [tableError, setTableError] = useState<string | null>(null);
+  const [tableSuccess, setTableSuccess] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
@@ -121,6 +123,8 @@ export function NegaraMitraPage() {
     });
     setFormError(null);
     setFormSuccess(null);
+    setTableError(null);
+    setTableSuccess(null);
   };
 
   const handleCancelEdit = () => {
@@ -135,6 +139,8 @@ export function NegaraMitraPage() {
 
     setFormError(null);
     setFormSuccess(null);
+    setTableError(null);
+    setTableSuccess(null);
 
     const kode = form.kode_negara.trim().toUpperCase();
     const nama = form.nama_negara.trim();
@@ -210,15 +216,18 @@ export function NegaraMitraPage() {
   const handleToggleActive = async (item: NegaraWithCount) => {
     if (!isAdmin) return;
     setTogglingId(item.id);
-    setFormError(null);
-    setFormSuccess(null);
+    setTableError(null);
+    setTableSuccess(null);
 
     try {
       const updated = await apiFetch<NegaraWithCount>(`/api/negara-mitra/${item.id}`, {
         method: 'PUT',
         body: JSON.stringify({ is_active: !item.is_active }),
       });
-      setFormSuccess(
+      if (editingId === item.id) {
+        setForm((prev) => ({ ...prev, is_active: updated.is_active }));
+      }
+      setTableSuccess(
         `Status negara mitra ${updated.nama_negara} diubah menjadi ${
           updated.is_active ? 'Aktif' : 'Nonaktif'
         }.`,
@@ -226,9 +235,9 @@ export function NegaraMitraPage() {
       await loadNegaraMitra();
     } catch (err) {
       if (err instanceof ApiError) {
-        setFormError(err.message);
+        setTableError(err.message);
       } else {
-        setFormError('Gagal mengubah status aktif negara mitra.');
+        setTableError('Gagal mengubah status aktif negara mitra.');
       }
     } finally {
       setTogglingId(null);
@@ -321,6 +330,18 @@ export function NegaraMitraPage() {
               </div>
             </div>
           </Card>
+
+          {tableError ? (
+            <Alert variant="error" title="Gagal Mengubah Status Negara Mitra">
+              {tableError}
+            </Alert>
+          ) : null}
+
+          {tableSuccess ? (
+            <Alert variant="success" title="Status Negara Mitra Diperbarui">
+              {tableSuccess}
+            </Alert>
+          ) : null}
 
           <Card className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">

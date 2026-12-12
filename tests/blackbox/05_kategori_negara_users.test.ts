@@ -374,6 +374,17 @@ describe('Black Box 05: Kategori, Negara Mitra & Manajemen Pengguna Internal (9 
       .send({ full_name: 'Hijack' });
     expect(verifPatch.status).toBe(403);
 
+    // Whitespace-only password is rejected with 422
+    const wsCreateRes = await adminAgent.post('/api/users').send({
+      username: 'ws_invalid',
+      password: '        ',
+      full_name: 'Whitespace Pass',
+      nip_petugas: '198808082012011088',
+      jabatan: 'Staf',
+      role: 'VERIFIKATOR',
+    });
+    expect(wsCreateRes.status).toBe(422);
+
     // Create a second active ADMIN so self-action vs last-admin safeguards are both exercised cleanly
     const admin2Create = await adminAgent.post('/api/users').send({
       username: 'admin2',
@@ -385,6 +396,54 @@ describe('Black Box 05: Kategori, Negara Mitra & Manajemen Pengguna Internal (9 
     });
     expect(admin2Create.status).toBe(201);
     const admin2Id: string = admin2Create.body.id;
+
+    // Self password update keeps caller's current session active while revoking other sessions
+    const admin2SelfSession = request.agent(app);
+    expect(
+      (
+        await admin2SelfSession
+          .post('/api/auth/login')
+          .send({ username: 'admin2', password: 'AdminTwo!2026' })
+      ).status,
+    ).toBe(200);
+    const admin2OtherSession = request.agent(app);
+    expect(
+      (
+        await admin2OtherSession
+          .post('/api/auth/login')
+          .send({ username: 'admin2', password: 'AdminTwo!2026' })
+      ).status,
+    ).toBe(200);
+
+    const selfResetRes = await admin2SelfSession
+      .patch(`/api/users/${admin2Id}`)
+      .send({ password: 'AdminTwoReset!2026' });
+    expect(selfResetRes.status).toBe(200);
+    expect((await admin2SelfSession.get('/api/auth/me')).status).toBe(200);
+    expect((await admin2OtherSession.get('/api/auth/me')).status).toBe(401);
+
+    // Resetting another user's password revokes all active sessions for that user
+    const verif3Session = request.agent(app);
+    expect(
+      (
+        await verif3Session
+          .post('/api/auth/login')
+          .send({ username: 'verifikator3', password: 'VerifBaruSecret!2026' })
+      ).status,
+    ).toBe(200);
+    expect((await verif3Session.get('/api/auth/me')).status).toBe(200);
+
+    const usersList = await adminAgent.get('/api/users');
+    const verif3User = usersList.body.items.find(
+      (u: { username: string }) => u.username === 'verifikator3',
+    );
+    expect(verif3User).toBeTruthy();
+
+    const otherResetRes = await adminAgent
+      .patch(`/api/users/${verif3User.id}`)
+      .send({ password: 'VerifBaruReset!2026' });
+    expect(otherResetRes.status).toBe(200);
+    expect((await verif3Session.get('/api/auth/me')).status).toBe(401);
 
     // Block self-deactivation even when another active ADMIN exists
     const selfDeactivate = await adminAgent

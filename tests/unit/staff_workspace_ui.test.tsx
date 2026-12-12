@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createElement } from 'react';
+import { createElement, useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -18,6 +18,7 @@ import type {
   NominasiDTO,
   PicOptionDTO,
 } from '../../shared/types';
+import { ModalDialog } from '../../src/components/ui/Primitives';
 import { AgencyGroupedView } from '../../src/components/nominasi/AgencyGroupedView';
 import { NominasiFormModal } from '../../src/components/nominasi/NominasiFormModal';
 import { NominasiTableView } from '../../src/components/nominasi/NominasiTableView';
@@ -814,5 +815,157 @@ describe('Task 9: Internal Staff Workspace UI', () => {
 
     expect(agencyFetchCount).toBe(1);
     agencyRerenderView.unmount();
+  });
+
+  it('(g) NominasiFormModal resets confirmSoftDuplicate on identity field edit, and ModalDialog moves & restores focus', async () => {
+    let checkDupCount = 0;
+    let postConfirmValues: Array<string | null> = [];
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.startsWith('/api/kategori')) return jsonResponse({ items: MOCK_KATEGORI }, 200);
+      if (url.startsWith('/api/negara-mitra')) return jsonResponse({ items: MOCK_NEGARA }, 200);
+      if (url === '/api/nominasi/check-duplicate' && init?.method === 'POST') {
+        checkDupCount += 1;
+        return jsonResponse(
+          {
+            has_soft_duplicate: true,
+            hard_conflict: null,
+            matches: [
+              {
+                id: '44444444-4444-4444-8444-444444444488',
+                nomor_surat: 'B-OLD/2026',
+                nama_peserta: 'Siti Aminah',
+                nip_peserta_masked: '**************8888',
+                instansi_pengusul: 'Kementerian Keuangan',
+                tahun_anggaran: 2026,
+                status_alur: 'TERDAFTAR',
+                kategori_nama: MOCK_KATEGORI[0].nama_program,
+              },
+            ],
+          },
+          200,
+        );
+      }
+      if (url === '/api/nominasi' && init?.method === 'POST') {
+        const fd = init.body as FormData;
+        postConfirmValues.push((fd.get('confirm_soft_duplicate') as string | null) ?? null);
+        return jsonResponse(makeNominasi(), 201);
+      }
+      return jsonResponse({}, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const formView = render(
+      createElement(NominasiFormModal, {
+        open: true,
+        nominasiId: null,
+        onClose: vi.fn(),
+        onSuccess: vi.fn(),
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Kategori Beasiswa/i)).not.toBeDisabled();
+    });
+
+    fireEvent.change(screen.getByLabelText(/Nomor Surat Pengantar/i), {
+      target: { value: 'B-SOFT-1/2026' },
+    });
+    fireEvent.change(screen.getByLabelText(/Tanggal Surat/i), {
+      target: { value: '2026-05-15' },
+    });
+    fireEvent.change(screen.getByLabelText(/Tahun Anggaran/i), {
+      target: { value: '2026' },
+    });
+    fireEvent.change(screen.getByLabelText(/Perihal Surat/i), {
+      target: { value: 'Usulan Beasiswa' },
+    });
+    fireEvent.change(screen.getByLabelText(/Instansi Pengusul/i), {
+      target: { value: 'Kementerian Keuangan' },
+    });
+    const namaInput = screen.getByLabelText(/Nama Peserta/i);
+    fireEvent.change(namaInput, { target: { value: 'Siti Aminah' } });
+    fireEvent.change(screen.getByLabelText(/NIP Peserta/i), {
+      target: { value: '199105052020012099' },
+    });
+    fireEvent.change(screen.getByLabelText(/Jabatan Peserta/i), {
+      target: { value: 'Analis' },
+    });
+    fireEvent.change(screen.getByLabelText(/Kategori Beasiswa/i), {
+      target: { value: MOCK_KATEGORI[0].id },
+    });
+    fireEvent.change(screen.getByLabelText(/Negara Mitra/i), {
+      target: { value: MOCK_NEGARA[0].id },
+    });
+    fireEvent.change(screen.getByLabelText(/Unggah PDF Nominasi/i), {
+      target: {
+        files: [new File(['%PDF-1.4\n%%EOF'], 'soft.pdf', { type: 'application/pdf' })],
+      },
+    });
+
+    const submitBtn = screen.getByRole('button', { name: /Simpan Nominasi/i });
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Peringatan Potensi Duplikat Lunak/i)).toBeInTheDocument();
+    });
+
+    const confirmBox = screen.getByRole('checkbox', { name: /confirm_soft_duplicate/i });
+    fireEvent.click(confirmBox);
+    expect(confirmBox).toBeChecked();
+
+    // Editing namaPeserta invalidates confirmSoftDuplicate & clears stale softMatches warning
+    fireEvent.change(namaInput, { target: { value: 'Siti Aminah Baru' } });
+    await waitFor(() => {
+      expect(screen.queryByText(/Peringatan Potensi Duplikat Lunak/i)).not.toBeInTheDocument();
+    });
+
+    // Re-submitting must stop at the soft-duplicate warning again rather than posting with stale override
+    fireEvent.click(submitBtn);
+    await waitFor(() => {
+      expect(checkDupCount).toBe(2);
+      expect(screen.getByText(/Peringatan Potensi Duplikat Lunak/i)).toBeInTheDocument();
+    });
+    expect(postConfirmValues).toHaveLength(0);
+    formView.unmount();
+
+    // ModalDialog focus placement & restoration
+    function DialogHarness() {
+      const [isOpen, setIsOpen] = useState(false);
+      return createElement(
+        'div',
+        null,
+        createElement(
+          'button',
+          { type: 'button', onClick: () => setIsOpen(true) },
+          'Buka Dialog Uji',
+        ),
+        createElement(
+          ModalDialog,
+          {
+            open: isOpen,
+            onClose: () => setIsOpen(false),
+            title: 'Dialog Uji Fokus',
+          },
+          createElement('p', null, 'Konten dialog'),
+        ),
+      );
+    }
+
+    render(createElement(DialogHarness));
+    const triggerBtn = screen.getByRole('button', { name: /Buka Dialog Uji/i });
+    triggerBtn.focus();
+    expect(document.activeElement).toBe(triggerBtn);
+
+    fireEvent.click(triggerBtn);
+    const dialogEl = await screen.findByRole('dialog');
+    expect(document.activeElement).toBe(dialogEl);
+
+    fireEvent.click(screen.getByRole('button', { name: /Tutup dialog/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(document.activeElement).toBe(triggerBtn);
   });
 });

@@ -386,4 +386,81 @@ describe('Task 10: Admin Master & User Management Pages UI', () => {
       ).toBeInTheDocument();
     });
   });
+
+  it('(d) Row toggle shows table-level feedback, syncs editing form is_active, and debounces auditActionFilter with AbortSignal', async () => {
+    let verifActive = true;
+    const auditSignals: AbortSignal[] = [];
+    const auditUrls: string[] = [];
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/me') return jsonResponse(MOCK_ADMIN, 200);
+      if (url === '/api/users' && (!init?.method || init.method === 'GET')) {
+        return jsonResponse(
+          {
+            items: MOCK_USERS.map((u) =>
+              u.id === MOCK_VERIFIKATOR.id ? { ...u, is_active: verifActive } : u,
+            ),
+          },
+          200,
+        );
+      }
+      if (url === `/api/users/${MOCK_VERIFIKATOR.id}` && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body ?? '{}')) as { is_active: boolean };
+        verifActive = body.is_active;
+        return jsonResponse({ ...MOCK_VERIFIKATOR, nip_petugas: '199104122018012002', is_active: verifActive }, 200);
+      }
+      if (url.startsWith('/api/audit-logs')) {
+        auditUrls.push(url);
+        if (init?.signal) {
+          auditSignals.push(init.signal);
+        }
+        return jsonResponse({ items: MOCK_LOGS, total: 1, page: 1, limit: 20 }, 200);
+      }
+      return jsonResponse({}, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderWithAuth(createElement(UsersAdminPage));
+
+    await waitFor(() => {
+      expect(screen.getByText('**************2002')).toBeInTheDocument();
+    });
+
+    // Open edit form for verifikator1 so editingId === verifikator1.id
+    const verifRow = screen.getByText('**************2002').closest('tr')!;
+    fireEvent.click(within(verifRow).getByRole('button', { name: /Sunting/i }));
+
+    const activeCheckbox = screen.getByLabelText(/Akun aktif \(diizinkan masuk ke sistem\)/i) as HTMLInputElement;
+    expect(activeCheckbox.checked).toBe(true);
+
+    // Toggle row active status while editing
+    fireEvent.click(within(verifRow).getByRole('button', { name: /Nonaktifkan/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Status akun verifikator1 diubah menjadi Nonaktif/i)).toBeInTheDocument();
+    });
+    expect(activeCheckbox.checked).toBe(false);
+
+    // Switch to Audit tab -> immediate initial load
+    fireEvent.click(screen.getByRole('tab', { name: /Log Audit Sistem/i }));
+    await waitFor(() => {
+      expect(auditUrls).toHaveLength(1);
+    });
+    expect(auditSignals[0]).toBeDefined();
+
+    // Rapid typing in auditActionFilter debounces and only fires the final query
+    const filterInput = screen.getByLabelText(/Filter Kode Aksi Audit/i);
+    fireEvent.change(filterInput, { target: { value: 'USER' } });
+    fireEvent.change(filterInput, { target: { value: 'USER_CREATED' } });
+
+    expect(auditUrls).toHaveLength(1);
+    await waitFor(
+      () => {
+        expect(auditUrls.some((u) => u.includes('action=USER_CREATED'))).toBe(true);
+      },
+      { timeout: 1500 },
+    );
+    expect(auditUrls.some((u) => u.includes('action=USER&'))).toBe(false);
+  });
 });

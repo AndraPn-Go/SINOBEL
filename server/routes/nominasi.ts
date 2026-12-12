@@ -768,6 +768,21 @@ function resolveDisposeOperation(payload: z.infer<typeof disposeNominasiSchema>)
   return Array.from(candidates)[0];
 }
 
+function buildContentDispositionHeader(
+  disposition: 'inline' | 'attachment',
+  filename: string,
+  fallback = 'dokumen.pdf',
+): string {
+  const cleanName = filename.replace(/[\x00-\x1F\x7F]/g, '').trim() || fallback;
+  const asciiFallback =
+    cleanName.replace(/[^\x20-\x7E]|["\\;/]/g, '_').trim() || fallback;
+  const encodedUtf8 = encodeURIComponent(cleanName).replace(
+    /[!'()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encodedUtf8}`;
+}
+
 export function createNominasiRouter(db: DbAdapter, config: AppConfig): Router {
   const router = Router();
   const uploadSinglePdf = createPdfUploadMiddleware(config);
@@ -832,7 +847,10 @@ export function createNominasiRouter(db: DbAdapter, config: AppConfig): Router {
 
       recordQueryTimingHeader(res, startMs, 'GET /api/nominasi/export-csv');
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+      res.setHeader(
+        'Content-Disposition',
+        buildContentDispositionHeader('attachment', safeFilename, 'nominasi-ktln.csv'),
+      );
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.status(200).send(csvContent);
     }),
@@ -1552,9 +1570,11 @@ export function createNominasiRouter(db: DbAdapter, config: AppConfig): Router {
         throw new AppError(404, 'PDF_FILE_NOT_FOUND', 'Berkas PDF tidak ditemukan di penyimpanan.');
       }
 
-      const safeDisplayName = record.pdf_original_name.replace(/["\r\n\\]/g, '_') || 'dokumen.pdf';
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `inline; filename="${safeDisplayName}"`);
+      res.setHeader(
+        'Content-Disposition',
+        buildContentDispositionHeader('inline', record.pdf_original_name, 'dokumen.pdf'),
+      );
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Content-Length', String(stat.size));
 

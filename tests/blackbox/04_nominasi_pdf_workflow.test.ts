@@ -160,6 +160,32 @@ describe('Black Box 04: Nominasi PDF, 5-Item Verification, Disposition, Stage 04
     expect(authPdf.headers['content-type']).toContain('application/pdf');
     expect(authPdf.headers['x-content-type-options']).toBe('nosniff');
     expect(Buffer.from(authPdf.body).subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
+    // Non-ASCII / semicolon PDF filename must stream 200 without ERR_INVALID_CHAR and emit RFC 5987 Content-Disposition
+    const unicodeFilename = 'Surat \u2013 Pengantar; Uji (1).pdf';
+    const unicodeUpload = await verif1Agent
+      .post('/api/nominasi')
+      .field('nomor_surat', 'B-0401U/KTLN/2026')
+      .field('tanggal_surat', '2026-04-01')
+      .field('tahun_anggaran', '2026')
+      .field('perihal', 'Usulan Beasiswa Magister Filename Unicode')
+      .field('instansi_pengusul', STANDARD_AGENCIES[0])
+      .field('nama_peserta', 'Nadia Unicode')
+      .field('nip_peserta', '199501012021011091')
+      .field('jabatan_peserta', 'Analis Kebijakan')
+      .field('kategori_id', SEED_IDS.kategoriShortCourse)
+      .field('negara_mitra_id', SEED_IDS.negaraJpn)
+      .attach('pdf', makePdfBuffer('BB04-Case1-Unicode'), unicodeFilename);
+
+    expect(unicodeUpload.status).toBe(201);
+    const unicodePdfRes = await pimpinanAgent.get(`/api/nominasi/${unicodeUpload.body.id}/pdf`);
+    expect(unicodePdfRes.status).toBe(200);
+    expect(unicodePdfRes.headers['content-disposition']).toContain(
+      'filename="Surat _ Pengantar_ Uji (1).pdf"',
+    );
+    expect(unicodePdfRes.headers['content-disposition']).toContain(
+      "filename*=UTF-8''Surat%20%E2%80%93%20Pengantar%3B%20Uji%20%281%29.pdf",
+    );
   });
 
   it('Case 2: Rejects oversized PDF (> 10 MB -> 413) and fake .pdf without %PDF- magic bytes (422) with orphan cleanup', async () => {

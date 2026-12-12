@@ -56,6 +56,8 @@ export function KategoriPage() {
   const [form, setForm] = useState<KategoriFormState>(createEmptyForm);
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
+  const [tableError, setTableError] = useState<string | null>(null);
+  const [tableSuccess, setTableSuccess] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
@@ -109,6 +111,8 @@ export function KategoriPage() {
     });
     setFormError(null);
     setFormSuccess(null);
+    setTableError(null);
+    setTableSuccess(null);
   };
 
   const handleCancelEdit = () => {
@@ -123,6 +127,8 @@ export function KategoriPage() {
 
     setFormError(null);
     setFormSuccess(null);
+    setTableError(null);
+    setTableSuccess(null);
 
     const kode = form.kode_kategori.trim();
     const nama = form.nama_program.trim();
@@ -188,15 +194,18 @@ export function KategoriPage() {
   const handleToggleActive = async (item: KategoriWithCount) => {
     if (!isAdmin) return;
     setTogglingId(item.id);
-    setFormError(null);
-    setFormSuccess(null);
+    setTableError(null);
+    setTableSuccess(null);
 
     try {
       const updated = await apiFetch<KategoriWithCount>(`/api/kategori/${item.id}`, {
         method: 'PUT',
         body: JSON.stringify({ is_active: !item.is_active }),
       });
-      setFormSuccess(
+      if (editingId === item.id) {
+        setForm((prev) => ({ ...prev, is_active: updated.is_active }));
+      }
+      setTableSuccess(
         `Status kategori ${updated.kode_kategori} diubah menjadi ${
           updated.is_active ? 'Aktif' : 'Nonaktif'
         }.`,
@@ -204,9 +213,9 @@ export function KategoriPage() {
       await loadKategori();
     } catch (err) {
       if (err instanceof ApiError) {
-        setFormError(err.message);
+        setTableError(err.message);
       } else {
-        setFormError('Gagal mengubah status aktif kategori.');
+        setTableError('Gagal mengubah status aktif kategori.');
       }
     } finally {
       setTogglingId(null);
@@ -283,6 +292,18 @@ export function KategoriPage() {
               </label>
             </div>
           </Card>
+
+          {tableError ? (
+            <Alert variant="error" title="Gagal Mengubah Status Kategori">
+              {tableError}
+            </Alert>
+          ) : null}
+
+          {tableSuccess ? (
+            <Alert variant="success" title="Status Kategori Diperbarui">
+              {tableSuccess}
+            </Alert>
+          ) : null}
 
           <Card className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">

@@ -214,6 +214,11 @@ export function NominasiFormModal({
     }
   }, [open, loadFormDependencies, resetFormState]);
 
+  useEffect(() => {
+    setConfirmSoftDuplicate(false);
+    setSoftMatches([]);
+  }, [namaPeserta, agencySelect, customInstansi, tahunAnggaran]);
+
   const effectiveInstansi =
     agencySelect === CUSTOM_AGENCY_VALUE ? customInstansi.trim() : agencySelect.trim();
 

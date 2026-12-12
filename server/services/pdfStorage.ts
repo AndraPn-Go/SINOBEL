@@ -148,8 +148,16 @@ export async function inspectAndValidatePdf(
     );
   }
 
+  let decodedOriginalName = file.originalname || 'dokumen.pdf';
+  if (/[^\x00-\x7F]/.test(decodedOriginalName)) {
+    const utf8Candidate = Buffer.from(decodedOriginalName, 'latin1').toString('utf8');
+    if (!utf8Candidate.includes('\uFFFD')) {
+      decodedOriginalName = utf8Candidate;
+    }
+  }
+  const rawBaseName = path.basename(decodedOriginalName);
   const sanitizedOriginalName =
-    path.basename(file.originalname || 'dokumen.pdf').trim().slice(0, 255) || 'dokumen.pdf';
+    rawBaseName.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, 255) || 'dokumen.pdf';
 
   return {
     storageKey: file.filename,
