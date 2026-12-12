@@ -232,7 +232,9 @@ export function createUsersRouter(db: DbAdapter): Router {
     const payload = updateUserSchema.parse(req.body);
 
     const updated = await db.transaction(async (tx) => {
-      const targetRes = await tx.query<UserRow & { password_hash: string; role_id: number }>(
+      // Lock the target user and all active ADMIN rows in deterministic u.id order
+      // to prevent both TOCTOU races and lock-order deadlocks under READ COMMITTED.
+      const lockedRes = await tx.query<UserRow & { password_hash: string; role_id: number }>(
         `SELECT
            u.id,
            u.username,
@@ -248,12 +250,13 @@ export function createUsersRouter(db: DbAdapter): Router {
            u.updated_at
          FROM users u
          INNER JOIN roles r ON r.id = u.role_id
-         WHERE u.id = $1
+         WHERE u.id = $1 OR (r.code = 'ADMIN' AND u.is_active = TRUE)
+         ORDER BY u.id ASC
          FOR UPDATE OF u`,
         [id],
       );
 
-      const target = targetRes.rows[0];
+      const target = lockedRes.rows.find((row) => row.id === id);
       if (!target) {
         throw new AppError(404, 'NOT_FOUND', 'Pengguna tidak ditemukan.');
       }
@@ -266,15 +269,11 @@ export function createUsersRouter(db: DbAdapter): Router {
         Boolean(target.is_active) &&
         (!nextIsActive || nextRoleCode !== 'ADMIN')
       ) {
-        const otherAdminsRes = await tx.query<{ cnt: number }>(
-          `SELECT COUNT(*)::int AS cnt
-           FROM users u
-           INNER JOIN roles r ON r.id = u.role_id
-           WHERE r.code = 'ADMIN' AND u.is_active = TRUE AND u.id <> $1`,
-          [target.id],
+        const otherActiveAdmins = lockedRes.rows.filter(
+          (row) => row.id !== target.id && row.role_code === 'ADMIN' && Boolean(row.is_active),
         );
 
-        if ((otherAdminsRes.rows[0]?.cnt ?? 0) === 0) {
+        if (otherActiveAdmins.length === 0) {
           throw new AppError(
             409,
             'LAST_ADMIN_PROTECTED',
