@@ -1,12 +1,14 @@
 import type { ReactNode } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { ROLE_LABELS } from '@shared/constants';
 import type { RoleCode } from '@shared/types';
 import { InternalLayout } from '@/components/layout/InternalLayout';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { Alert, Card } from '@/components/ui/Primitives';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { DashboardPage } from '@/pages/DashboardPage';
+import { InternalBerandaPage } from '@/pages/InternalBerandaPage';
 import { LoginPage } from '@/pages/LoginPage';
+import { ManajemenNominasiPage } from '@/pages/ManajemenNominasiPage';
 import { PublicBerandaPage } from '@/pages/PublicBerandaPage';
 import { TentangPage } from '@/pages/TentangPage';
 
@@ -57,47 +59,6 @@ function RequireRole({
   }
 
   return <>{children}</>;
-}
-
-function InternalBerandaSummary() {
-  const { user } = useAuth();
-  if (!user) return null;
-
-  return (
-    <div className="space-y-6">
-      <Card className="p-6">
-        <h1 className="font-heading text-2xl font-bold text-slate-900">
-          Beranda Ruang Kerja SINOBEL
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-slate-700">
-          Selamat bertugas, <span className="font-semibold text-slate-900">{user.full_name}</span>{' '}
-          ({ROLE_LABELS[user.role]}). Gunakan menu navigasi di samping untuk mengakses modul kerja
-          sesuai kewenangan peran Anda.
-        </p>
-
-        <div className="mt-5 flex flex-wrap gap-3">
-          <Link
-            to="/app/dashboard"
-            className="inline-flex min-h-[44px] items-center rounded-lg bg-[#1E3A5F] px-4 py-2 text-sm font-semibold text-white hover:bg-[#152A45]"
-          >
-            Buka Dashboard
-          </Link>
-          <Link
-            to="/app/nominasi"
-            className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-100"
-          >
-            Buka Manajemen Nominasi
-          </Link>
-          <Link
-            to="/app/tentang"
-            className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-100"
-          >
-            Lihat Tata Kelola & Status DB
-          </Link>
-        </div>
-      </Card>
-    </div>
-  );
 }
 
 function WorkspaceModuleNotice({ title, description }: { title: string; description: string }) {
@@ -151,7 +112,7 @@ export function AppRoutes() {
           element={
             <RequireAuth>
               <InternalLayout>
-                <InternalBerandaSummary />
+                <InternalBerandaPage />
               </InternalLayout>
             </RequireAuth>
           }
@@ -162,10 +123,7 @@ export function AppRoutes() {
           element={
             <RequireAuth>
               <InternalLayout>
-                <WorkspaceModuleNotice
-                  title="Dashboard Analitik"
-                  description="Tampilan ringkasan KPI MOV dan distribusi kategori sedang disiapkan."
-                />
+                <DashboardPage />
               </InternalLayout>
             </RequireAuth>
           }
@@ -175,10 +133,7 @@ export function AppRoutes() {
           element={
             <RequireAuth>
               <InternalLayout>
-                <WorkspaceModuleNotice
-                  title="Manajemen Nominasi"
-                  description="Tampilan daftar nominasi, pemisahan instansi, dan modal verifikasi/disposisi sedang disiapkan."
-                />
+                <ManajemenNominasiPage />
               </InternalLayout>
             </RequireAuth>
           }
