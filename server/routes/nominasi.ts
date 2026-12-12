@@ -7,6 +7,7 @@ import {
   DISPOSISI_STATUS,
   STATUS_ALUR,
 } from '../../shared/constants';
+import { canTransition } from '../../shared/fsm';
 import { maskNipOfficer, normalizeNomorSurat } from '../../shared/privacy';
 import type {
   ChecklistSyarat,
@@ -20,6 +21,9 @@ import type { DbAdapter, DbExecutor } from '../db/adapter';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { AppError, asyncHandler, recordQueryTimingHeader } from '../middleware/security';
 import { recordAuditLog } from '../services/audit';
+import { buildAgencyCsv } from '../services/csvExport';
+import { EndorsementService } from '../services/endorsement';
+import { verifyPassword } from '../services/password';
 import {
   createPdfUploadMiddleware,
   deletePdfByKeyQuietly,
@@ -65,9 +69,7 @@ const confirmSoftDuplicateSchema = z
   .optional()
   .transform((v) => v === true || v === 'true');
 
-const listQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(500).default(10),
+const nominasiFilterSchema = z.object({
   q: z.string().trim().max(150).optional(),
   status_alur: z.enum(STATUS_ALUR).optional(),
   disposisi_status: z.enum(DISPOSISI_STATUS).optional(),
@@ -75,6 +77,65 @@ const listQuerySchema = z.object({
   negara_mitra_id: z.string().uuid('ID negara mitra tidak valid.').optional(),
   tahun_anggaran: z.coerce.number().int().min(2020).max(2100).optional(),
   instansi_pengusul: z.string().trim().max(180).optional(),
+});
+
+const listQuerySchema = nominasiFilterSchema.extend({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(500).default(10),
+});
+
+const verifyNominasiSchema = z.object({
+  row_version: z.coerce
+    .number({ invalid_type_error: 'Versi baris wajib disertakan.' })
+    .int('Versi baris tidak valid.')
+    .min(1, 'Versi baris tidak valid.'),
+  target_status: z.enum(['PERLU_REVISI', 'TERVERIFIKASI']).optional(),
+  action: z.enum(['PERLU_REVISI', 'TERVERIFIKASI']).optional(),
+  checklist_syarat: z
+    .object({
+      surat_pengantar_kl: z.boolean().optional(),
+      sk_nip_asn: z.boolean().optional(),
+      loa_undangan_donor: z.boolean().optional(),
+      sertifikat_bahasa: z.boolean().optional(),
+      surat_tugas_belajar: z.boolean().optional(),
+    })
+    .strict()
+    .optional(),
+  catatan_revisi_publik: z.string().trim().max(2000).nullable().optional(),
+  catatan_verifikasi_internal: z.string().trim().max(2000).nullable().optional(),
+});
+
+const disposeNominasiSchema = z.object({
+  row_version: z.coerce
+    .number({ invalid_type_error: 'Versi baris wajib disertakan.' })
+    .int('Versi baris tidak valid.')
+    .min(1, 'Versi baris tidak valid.'),
+  action: z
+    .enum([
+      'ASSIGN_PIC',
+      'START_PROCESS',
+      'COMPLETE_DISPOSITION',
+      'PROGRESS',
+      'RETURN_TO_REVISION',
+      'DITOLAK',
+    ])
+    .optional(),
+  target_status: z
+    .enum(['DISPOSISI_BARU', 'DISPOSISI_DIPROSES', 'PERLU_REVISI', 'DITOLAK'])
+    .optional(),
+  disposisi_status: z.enum(['BARU', 'DIPROSES', 'SELESAI']).optional(),
+  pic_user_id: z.string().uuid('ID PIC tidak valid.').nullable().optional(),
+  instruksi_disposisi: z.string().trim().max(2000).nullable().optional(),
+  catatan_revisi_publik: z.string().trim().max(2000).nullable().optional(),
+  alasan_terminal: z.string().trim().max(2000).nullable().optional(),
+});
+
+const endorseNominasiSchema = z.object({
+  row_version: z.coerce
+    .number({ invalid_type_error: 'Versi baris wajib disertakan.' })
+    .int('Versi baris tidak valid.')
+    .min(1, 'Versi baris tidak valid.'),
+  password: z.string().min(1, 'Kata sandi konfirmasi Pimpinan wajib diisi.'),
 });
 
 const checkDuplicateSchema = z.object({
@@ -601,14 +662,167 @@ async function assertReferenceEntitiesActive(
   }
 }
 
+type NominasiFilters = z.infer<typeof nominasiFilterSchema>;
+
+function buildNominasiFilterWhere(filters: NominasiFilters): {
+  whereSql: string;
+  params: unknown[];
+} {
+  const conditions: string[] = ['n.deleted_at IS NULL'];
+  const params: unknown[] = [];
+
+  if (filters.q) {
+    params.push(`%${filters.q}%`);
+    const p = `$${params.length}`;
+    conditions.push(
+      `(n.nomor_surat ILIKE ${p} OR n.nama_peserta ILIKE ${p} OR n.nip_peserta ILIKE ${p} OR n.perihal ILIKE ${p} OR n.instansi_pengusul ILIKE ${p})`,
+    );
+  }
+
+  if (filters.status_alur) {
+    params.push(filters.status_alur);
+    conditions.push(`n.status_alur = $${params.length}`);
+  }
+
+  if (filters.disposisi_status) {
+    params.push(filters.disposisi_status);
+    conditions.push(`n.disposisi_status = $${params.length}`);
+  }
+
+  if (filters.kategori_id) {
+    params.push(filters.kategori_id);
+    conditions.push(`n.kategori_id = $${params.length}`);
+  }
+
+  if (filters.negara_mitra_id) {
+    params.push(filters.negara_mitra_id);
+    conditions.push(`n.negara_mitra_id = $${params.length}`);
+  }
+
+  if (filters.tahun_anggaran !== undefined) {
+    params.push(filters.tahun_anggaran);
+    conditions.push(`n.tahun_anggaran = $${params.length}`);
+  }
+
+  if (filters.instansi_pengusul) {
+    params.push(filters.instansi_pengusul);
+    conditions.push(`LOWER(TRIM(n.instansi_pengusul)) = LOWER(TRIM($${params.length}))`);
+  }
+
+  return {
+    whereSql: `WHERE ${conditions.join(' AND ')}`,
+    params,
+  };
+}
+
+type DisposeOperation = 'ASSIGN_PIC' | 'DIPROSES' | 'SELESAI' | 'RETURN_TO_REVISION' | 'DITOLAK';
+
+function resolveDisposeOperation(payload: z.infer<typeof disposeNominasiSchema>): DisposeOperation {
+  const candidates = new Set<DisposeOperation>();
+
+  if (payload.action === 'ASSIGN_PIC') candidates.add('ASSIGN_PIC');
+  if (payload.action === 'START_PROCESS') candidates.add('DIPROSES');
+  if (payload.action === 'COMPLETE_DISPOSITION') candidates.add('SELESAI');
+  if (payload.action === 'RETURN_TO_REVISION') candidates.add('RETURN_TO_REVISION');
+  if (payload.action === 'DITOLAK') candidates.add('DITOLAK');
+
+  if (payload.target_status === 'DISPOSISI_BARU') candidates.add('ASSIGN_PIC');
+  if (payload.target_status === 'DISPOSISI_DIPROSES' && payload.disposisi_status !== 'SELESAI') {
+    candidates.add('DIPROSES');
+  }
+  if (payload.target_status === 'PERLU_REVISI') candidates.add('RETURN_TO_REVISION');
+  if (payload.target_status === 'DITOLAK') candidates.add('DITOLAK');
+
+  if (payload.disposisi_status === 'BARU') candidates.add('ASSIGN_PIC');
+  if (payload.disposisi_status === 'DIPROSES') candidates.add('DIPROSES');
+  if (payload.disposisi_status === 'SELESAI') candidates.add('SELESAI');
+
+  if (
+    candidates.size === 0 &&
+    (payload.pic_user_id !== undefined || payload.instruksi_disposisi !== undefined)
+  ) {
+    candidates.add('ASSIGN_PIC');
+  }
+
+  if (candidates.size !== 1) {
+    throw new AppError(
+      422,
+      'VALIDATION_ERROR',
+      'Kombinasi aksi atau status disposisi tidak valid.',
+    );
+  }
+
+  return Array.from(candidates)[0];
+}
+
 export function createNominasiRouter(db: DbAdapter, config: AppConfig): Router {
   const router = Router();
   const uploadSinglePdf = createPdfUploadMiddleware(config);
+  const endorsementService = new EndorsementService();
 
   // =========================================================================
   // STATIC ROUTES MUST BE REGISTERED BEFORE ANY PARAMETERIZED /:id ROUTES
   // (Reserve space here for Task 6 /export-csv and Task 7 /agencies-summary)
   // =========================================================================
+
+  router.get(
+    '/export-csv',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const startMs = performance.now();
+      const actor = req.authUser!;
+      const filters = nominasiFilterSchema.parse(req.query);
+      const { whereSql, params } = buildNominasiFilterWhere(filters);
+
+      const dtos = await db.transaction(async (tx) => {
+        const rowsRes = await tx.query<NominasiRow>(
+          `${NOMINASI_SELECT_SQL}
+           ${whereSql}
+           ORDER BY n.instansi_pengusul ASC, n.created_at DESC, n.id ASC`,
+          params,
+        );
+        const mapped = rowsRes.rows.map((row) => mapNominasiRow(row, false));
+
+        await recordAuditLog(tx, {
+          correlationId: req.correlationId,
+          actorId: actor.id,
+          actorRole: actor.role,
+          action: 'CSV_EXPORTED',
+          entityType: 'nominasi',
+          entityId: filters.instansi_pengusul ?? 'ALL',
+          summary: filters.instansi_pengusul
+            ? `Mengekspor CSV nominasi instansi ${filters.instansi_pengusul} (${mapped.length} baris)`
+            : `Mengekspor CSV nominasi seluruh instansi (${mapped.length} baris)`,
+          details: {
+            instansi_pengusul: filters.instansi_pengusul ?? 'ALL',
+            row_count: mapped.length,
+            status_alur: filters.status_alur ?? null,
+            disposisi_status: filters.disposisi_status ?? null,
+            tahun_anggaran: filters.tahun_anggaran ?? null,
+          },
+        });
+
+        return mapped;
+      });
+
+      const csvContent = buildAgencyCsv(dtos);
+      const agencySlug = filters.instansi_pengusul
+        ? filters.instansi_pengusul
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 60) || 'instansi'
+        : 'semua-instansi';
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const safeFilename = `nominasi-ktln-${agencySlug}-${dateStamp}.csv`;
+
+      recordQueryTimingHeader(res, startMs, 'GET /api/nominasi/export-csv');
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.status(200).send(csvContent);
+    }),
+  );
 
   router.post(
     '/check-duplicate',
@@ -658,49 +872,7 @@ export function createNominasiRouter(db: DbAdapter, config: AppConfig): Router {
       const startMs = performance.now();
       const query = listQuerySchema.parse(req.query);
       const offset = (query.page - 1) * query.limit;
-
-      const conditions: string[] = ['n.deleted_at IS NULL'];
-      const params: unknown[] = [];
-
-      if (query.q) {
-        params.push(`%${query.q}%`);
-        const p = `$${params.length}`;
-        conditions.push(
-          `(n.nomor_surat ILIKE ${p} OR n.nama_peserta ILIKE ${p} OR n.nip_peserta ILIKE ${p} OR n.perihal ILIKE ${p} OR n.instansi_pengusul ILIKE ${p})`,
-        );
-      }
-
-      if (query.status_alur) {
-        params.push(query.status_alur);
-        conditions.push(`n.status_alur = $${params.length}`);
-      }
-
-      if (query.disposisi_status) {
-        params.push(query.disposisi_status);
-        conditions.push(`n.disposisi_status = $${params.length}`);
-      }
-
-      if (query.kategori_id) {
-        params.push(query.kategori_id);
-        conditions.push(`n.kategori_id = $${params.length}`);
-      }
-
-      if (query.negara_mitra_id) {
-        params.push(query.negara_mitra_id);
-        conditions.push(`n.negara_mitra_id = $${params.length}`);
-      }
-
-      if (query.tahun_anggaran !== undefined) {
-        params.push(query.tahun_anggaran);
-        conditions.push(`n.tahun_anggaran = $${params.length}`);
-      }
-
-      if (query.instansi_pengusul) {
-        params.push(query.instansi_pengusul);
-        conditions.push(`LOWER(TRIM(n.instansi_pengusul)) = LOWER(TRIM($${params.length}))`);
-      }
-
-      const whereSql = `WHERE ${conditions.join(' AND ')}`;
+      const { whereSql, params } = buildNominasiFilterWhere(query);
 
       const countRes = await db.query<{ total: number }>(
         `SELECT COUNT(*)::int AS total FROM nominasi n ${whereSql}`,
@@ -1331,6 +1503,678 @@ export function createNominasiRouter(db: DbAdapter, config: AppConfig): Router {
         }
       });
       stream.pipe(res);
+    }),
+  );
+
+  router.patch(
+    '/:id/verify',
+    requireAuth,
+    requireRole(['VERIFIKATOR']),
+    asyncHandler(async (req, res) => {
+      const actor = req.authUser!;
+      const { id } = uuidParamSchema.parse(req.params);
+      const payload = verifyNominasiSchema.parse(req.body ?? {});
+
+      if (payload.target_status && payload.action && payload.target_status !== payload.action) {
+        throw new AppError(
+          422,
+          'VALIDATION_ERROR',
+          'target_status dan action tidak boleh berbeda.',
+        );
+      }
+      const targetStatus = payload.target_status ?? payload.action;
+      if (!targetStatus) {
+        throw new AppError(
+          422,
+          'VALIDATION_ERROR',
+          'target_status wajib diisi (PERLU_REVISI atau TERVERIFIKASI).',
+        );
+      }
+
+      const updatedDto = await db.transaction(async (tx) => {
+        const lockRes = await tx.query<{
+          id: string;
+          status_alur: StatusAlur;
+          row_version: number;
+          checklist_syarat: Partial<ChecklistSyarat> | null;
+          catatan_verifikasi_internal: string | null;
+          nomor_surat_norm: string;
+          nip_peserta: string;
+        }>(
+          `SELECT
+             id, status_alur, row_version, checklist_syarat,
+             catatan_verifikasi_internal, nomor_surat_norm, nip_peserta
+           FROM nominasi
+           WHERE id = $1 AND deleted_at IS NULL
+           FOR UPDATE`,
+          [id],
+        );
+
+        const existing = lockRes.rows[0];
+        if (!existing) {
+          throw new AppError(404, 'NOT_FOUND', 'Berkas nominasi tidak ditemukan.');
+        }
+
+        if (payload.row_version !== Number(existing.row_version)) {
+          throw new AppError(
+            409,
+            'VERSION_CONFLICT',
+            'Data nominasi telah diperbarui oleh pengguna lain. Muat ulang data sebelum menyimpan.',
+          );
+        }
+
+        if (!canTransition(existing.status_alur, targetStatus, actor.role)) {
+          throw new AppError(
+            409,
+            'INVALID_TRANSITION',
+            `Transisi status verifikasi dari ${existing.status_alur} ke ${targetStatus} tidak diizinkan.`,
+          );
+        }
+
+        const mergedChecklist = normalizeChecklist(existing.checklist_syarat);
+        if (payload.checklist_syarat) {
+          for (const key of CHECKLIST_KEYS) {
+            if (payload.checklist_syarat[key] !== undefined) {
+              mergedChecklist[key] = payload.checklist_syarat[key]!;
+            }
+          }
+        }
+
+        const nextInternalNote =
+          payload.catatan_verifikasi_internal !== undefined
+            ? payload.catatan_verifikasi_internal || null
+            : existing.catatan_verifikasi_internal;
+
+        if (targetStatus === 'PERLU_REVISI') {
+          const revisionNote = (payload.catatan_revisi_publik ?? '').trim();
+          if (!revisionNote) {
+            throw new AppError(
+              422,
+              'REVISION_NOTE_REQUIRED',
+              'Catatan revisi publik wajib diisi saat mengembalikan berkas untuk revisi.',
+            );
+          }
+
+          await tx.query(
+            `UPDATE nominasi
+             SET
+               status_alur = 'PERLU_REVISI',
+               checklist_syarat = $1::jsonb,
+               verifikator_id = $2,
+               catatan_revisi_publik = $3,
+               catatan_verifikasi_internal = $4,
+               verified_at = NULL,
+               row_version = row_version + 1,
+               updated_at = NOW()
+             WHERE id = $5`,
+            [
+              JSON.stringify(mergedChecklist),
+              actor.id,
+              revisionNote,
+              nextInternalNote,
+              existing.id,
+            ],
+          );
+
+          await recordAuditLog(tx, {
+            correlationId: req.correlationId,
+            actorId: actor.id,
+            actorRole: actor.role,
+            action: 'NOMINASI_REVISION_REQUESTED',
+            entityType: 'nominasi',
+            entityId: existing.id,
+            summary: `Meminta revisi berkas nominasi ${existing.nomor_surat_norm}`,
+            details: {
+              from_status: existing.status_alur,
+              to_status: 'PERLU_REVISI',
+              checklist_syarat: mergedChecklist,
+              catatan_revisi_publik: revisionNote,
+              nip_peserta_masked: maskNipOfficer(existing.nip_peserta),
+            },
+          });
+        } else {
+          const missingKeys = CHECKLIST_KEYS.filter((k) => !mergedChecklist[k]);
+          if (missingKeys.length > 0) {
+            throw new AppError(
+              422,
+              'CHECKLIST_INCOMPLETE',
+              'Seluruh 5 butir checklist syarat administrasi harus terpenuhi sebelum status TERVERIFIKASI.',
+              { missing_keys: missingKeys },
+            );
+          }
+
+          await tx.query(
+            `UPDATE nominasi
+             SET
+               status_alur = 'TERVERIFIKASI',
+               checklist_syarat = $1::jsonb,
+               verifikator_id = $2,
+               catatan_revisi_publik = NULL,
+               catatan_verifikasi_internal = $3,
+               verified_at = NOW(),
+               row_version = row_version + 1,
+               updated_at = NOW()
+             WHERE id = $4`,
+            [JSON.stringify(mergedChecklist), actor.id, nextInternalNote, existing.id],
+          );
+
+          await recordAuditLog(tx, {
+            correlationId: req.correlationId,
+            actorId: actor.id,
+            actorRole: actor.role,
+            action: 'NOMINASI_VERIFIED',
+            entityType: 'nominasi',
+            entityId: existing.id,
+            summary: `Memverifikasi lengkap 5 syarat nominasi ${existing.nomor_surat_norm}`,
+            details: {
+              from_status: existing.status_alur,
+              to_status: 'TERVERIFIKASI',
+              checklist_syarat: mergedChecklist,
+              nip_peserta_masked: maskNipOfficer(existing.nip_peserta),
+            },
+          });
+        }
+
+        const refreshed = await fetchNominasiRowById(tx, existing.id);
+        if (!refreshed) {
+          throw new Error('Failed to load verified nominasi row');
+        }
+        return mapNominasiRow(refreshed, true);
+      });
+
+      res.status(200).json(updatedDto);
+    }),
+  );
+
+  router.patch(
+    '/:id/dispose',
+    requireAuth,
+    requireRole(['PIMPINAN', 'VERIFIKATOR']),
+    asyncHandler(async (req, res) => {
+      const actor = req.authUser!;
+      const { id } = uuidParamSchema.parse(req.params);
+      const payload = disposeNominasiSchema.parse(req.body ?? {});
+      const operation = resolveDisposeOperation(payload);
+
+      if (actor.role === 'VERIFIKATOR') {
+        if (
+          (operation !== 'DIPROSES' && operation !== 'SELESAI') ||
+          payload.pic_user_id !== undefined ||
+          payload.instruksi_disposisi !== undefined
+        ) {
+          throw new AppError(
+            403,
+            'FORBIDDEN',
+            'Verifikator PIC hanya dapat memperbarui progres disposisi (DIPROSES/SELESAI).',
+          );
+        }
+      }
+
+      const updatedDto = await db.transaction(async (tx) => {
+        const lockRes = await tx.query<{
+          id: string;
+          status_alur: StatusAlur;
+          disposisi_status: DisposisiStatus;
+          pic_user_id: string | null;
+          row_version: number;
+          nomor_surat_norm: string;
+          nip_peserta: string;
+        }>(
+          `SELECT
+             id, status_alur, disposisi_status, pic_user_id,
+             row_version, nomor_surat_norm, nip_peserta
+           FROM nominasi
+           WHERE id = $1 AND deleted_at IS NULL
+           FOR UPDATE`,
+          [id],
+        );
+
+        const existing = lockRes.rows[0];
+        if (!existing) {
+          throw new AppError(404, 'NOT_FOUND', 'Berkas nominasi tidak ditemukan.');
+        }
+
+        if (actor.role === 'VERIFIKATOR' && actor.id !== existing.pic_user_id) {
+          throw new AppError(
+            403,
+            'FORBIDDEN',
+            'Hanya PIC Verifikator yang ditunjuk yang dapat memperbarui progres disposisi ini.',
+          );
+        }
+
+        if (payload.row_version !== Number(existing.row_version)) {
+          throw new AppError(
+            409,
+            'VERSION_CONFLICT',
+            'Data nominasi telah diperbarui oleh pengguna lain. Muat ulang data sebelum menyimpan.',
+          );
+        }
+
+        switch (operation) {
+          case 'ASSIGN_PIC': {
+            if (!canTransition(existing.status_alur, 'DISPOSISI_BARU', actor.role)) {
+              throw new AppError(
+                409,
+                'INVALID_TRANSITION',
+                `Penunjukan PIC hanya dapat dilakukan dari status TERVERIFIKASI (status saat ini: ${existing.status_alur}).`,
+              );
+            }
+
+            const picUserId = payload.pic_user_id;
+            const instruksi = (payload.instruksi_disposisi ?? '').trim();
+            if (!picUserId) {
+              throw new AppError(422, 'PIC_REQUIRED', 'PIC Verifikator wajib dipilih.');
+            }
+            if (!instruksi) {
+              throw new AppError(
+                422,
+                'DISPOSITION_INSTRUCTION_REQUIRED',
+                'Instruksi disposisi wajib diisi.',
+              );
+            }
+
+            const picRes = await tx.query<{ id: string; full_name: string }>(
+              `SELECT u.id, u.full_name
+               FROM users u
+               INNER JOIN roles r ON r.id = u.role_id
+               WHERE u.id = $1 AND r.code = 'VERIFIKATOR' AND u.is_active = TRUE
+               LIMIT 1`,
+              [picUserId],
+            );
+            const picUser = picRes.rows[0];
+            if (!picUser) {
+              throw new AppError(
+                422,
+                'INVALID_PIC',
+                'PIC harus merupakan akun VERIFIKATOR yang aktif.',
+              );
+            }
+
+            await tx.query(
+              `UPDATE nominasi
+               SET
+                 status_alur = 'DISPOSISI_BARU',
+                 disposisi_status = 'BARU',
+                 pic_user_id = $1,
+                 instruksi_disposisi = $2,
+                 pimpinan_id = $3,
+                 disposed_at = NOW(),
+                 row_version = row_version + 1,
+                 updated_at = NOW()
+               WHERE id = $4`,
+              [picUser.id, instruksi, actor.id, existing.id],
+            );
+
+            await recordAuditLog(tx, {
+              correlationId: req.correlationId,
+              actorId: actor.id,
+              actorRole: actor.role,
+              action: 'NOMINASI_DISPOSED',
+              entityType: 'nominasi',
+              entityId: existing.id,
+              summary: `Menerbitkan disposisi nominasi ${existing.nomor_surat_norm} kepada PIC ${picUser.full_name}`,
+              details: {
+                from_status: existing.status_alur,
+                to_status: 'DISPOSISI_BARU',
+                disposisi_status: 'BARU',
+                pic_user_id: picUser.id,
+                nip_peserta_masked: maskNipOfficer(existing.nip_peserta),
+              },
+            });
+            break;
+          }
+
+          case 'DIPROSES': {
+            if (
+              existing.status_alur !== 'DISPOSISI_BARU' ||
+              existing.disposisi_status !== 'BARU' ||
+              !canTransition(existing.status_alur, 'DISPOSISI_DIPROSES', actor.role)
+            ) {
+              throw new AppError(
+                409,
+                'INVALID_TRANSITION',
+                `Status disposisi hanya dapat digerakkan ke DIPROSES dari DISPOSISI_BARU (saat ini: ${existing.status_alur}/${existing.disposisi_status}).`,
+              );
+            }
+
+            await tx.query(
+              `UPDATE nominasi
+               SET
+                 status_alur = 'DISPOSISI_DIPROSES',
+                 disposisi_status = 'DIPROSES',
+                 row_version = row_version + 1,
+                 updated_at = NOW()
+               WHERE id = $1`,
+              [existing.id],
+            );
+
+            await recordAuditLog(tx, {
+              correlationId: req.correlationId,
+              actorId: actor.id,
+              actorRole: actor.role,
+              action: 'NOMINASI_DISPOSITION_UPDATED',
+              entityType: 'nominasi',
+              entityId: existing.id,
+              summary: `Memproses disposisi nominasi ${existing.nomor_surat_norm} (DIPROSES)`,
+              details: {
+                from_status: existing.status_alur,
+                to_status: 'DISPOSISI_DIPROSES',
+                from_disposisi: existing.disposisi_status,
+                to_disposisi: 'DIPROSES',
+                nip_peserta_masked: maskNipOfficer(existing.nip_peserta),
+              },
+            });
+            break;
+          }
+
+          case 'SELESAI': {
+            // Same-state status_alur update (DISPOSISI_DIPROSES -> DISPOSISI_DIPROSES); do NOT call canTransition.
+            if (
+              existing.status_alur !== 'DISPOSISI_DIPROSES' ||
+              existing.disposisi_status !== 'DIPROSES'
+            ) {
+              throw new AppError(
+                409,
+                'INVALID_DISPOSITION_STATE',
+                `Disposisi hanya dapat ditandai SELESAI saat berstatus DISPOSISI_DIPROSES/DIPROSES (saat ini: ${existing.status_alur}/${existing.disposisi_status}).`,
+              );
+            }
+
+            await tx.query(
+              `UPDATE nominasi
+               SET
+                 disposisi_status = 'SELESAI',
+                 row_version = row_version + 1,
+                 updated_at = NOW()
+               WHERE id = $1`,
+              [existing.id],
+            );
+
+            await recordAuditLog(tx, {
+              correlationId: req.correlationId,
+              actorId: actor.id,
+              actorRole: actor.role,
+              action: 'NOMINASI_DISPOSITION_UPDATED',
+              entityType: 'nominasi',
+              entityId: existing.id,
+              summary: `Menyelesaikan tindak lanjut disposisi nominasi ${existing.nomor_surat_norm} (SELESAI)`,
+              details: {
+                status_alur: existing.status_alur,
+                from_disposisi: existing.disposisi_status,
+                to_disposisi: 'SELESAI',
+                nip_peserta_masked: maskNipOfficer(existing.nip_peserta),
+              },
+            });
+            break;
+          }
+
+          case 'RETURN_TO_REVISION': {
+            if (!canTransition(existing.status_alur, 'PERLU_REVISI', actor.role)) {
+              throw new AppError(
+                409,
+                'INVALID_TRANSITION',
+                `Pengembalian ke revisi oleh Pimpinan hanya diizinkan dari status DISPOSISI_DIPROSES (saat ini: ${existing.status_alur}).`,
+              );
+            }
+
+            const revisionNote = (payload.catatan_revisi_publik ?? '').trim();
+            if (!revisionNote) {
+              throw new AppError(
+                422,
+                'REVISION_NOTE_REQUIRED',
+                'Catatan revisi publik wajib diisi saat mengembalikan berkas ke tahap revisi.',
+              );
+            }
+
+            await tx.query(
+              `UPDATE nominasi
+               SET
+                 status_alur = 'PERLU_REVISI',
+                 disposisi_status = 'BELUM',
+                 pic_user_id = NULL,
+                 instruksi_disposisi = NULL,
+                 disposed_at = NULL,
+                 catatan_revisi_publik = $1,
+                 verified_at = NULL,
+                 row_version = row_version + 1,
+                 updated_at = NOW()
+               WHERE id = $2`,
+              [revisionNote, existing.id],
+            );
+
+            await recordAuditLog(tx, {
+              correlationId: req.correlationId,
+              actorId: actor.id,
+              actorRole: actor.role,
+              action: 'NOMINASI_RETURNED_TO_REVISION',
+              entityType: 'nominasi',
+              entityId: existing.id,
+              summary: `Mengembalikan nominasi ${existing.nomor_surat_norm} ke status PERLU_REVISI`,
+              details: {
+                from_status: existing.status_alur,
+                to_status: 'PERLU_REVISI',
+                catatan_revisi_publik: revisionNote,
+                nip_peserta_masked: maskNipOfficer(existing.nip_peserta),
+              },
+            });
+            break;
+          }
+
+          case 'DITOLAK': {
+            if (!canTransition(existing.status_alur, 'DITOLAK', actor.role)) {
+              throw new AppError(
+                409,
+                'INVALID_TRANSITION',
+                `Penolakan nominasi tidak diizinkan dari status ${existing.status_alur}.`,
+              );
+            }
+
+            const reason = (payload.alasan_terminal ?? '').trim();
+            if (!reason) {
+              throw new AppError(
+                422,
+                'TERMINAL_REASON_REQUIRED',
+                'Alasan penolakan wajib diisi.',
+              );
+            }
+
+            await tx.query(
+              `UPDATE nominasi
+               SET
+                 status_alur = 'DITOLAK',
+                 alasan_terminal = $1,
+                 terminal_from_status = $2,
+                 pimpinan_id = $3,
+                 row_version = row_version + 1,
+                 updated_at = NOW()
+               WHERE id = $4`,
+              [reason, existing.status_alur, actor.id, existing.id],
+            );
+
+            await recordAuditLog(tx, {
+              correlationId: req.correlationId,
+              actorId: actor.id,
+              actorRole: actor.role,
+              action: 'NOMINASI_REJECTED',
+              entityType: 'nominasi',
+              entityId: existing.id,
+              summary: `Menolak nominasi ${existing.nomor_surat_norm} dari tahap ${existing.status_alur}`,
+              details: {
+                from_status: existing.status_alur,
+                to_status: 'DITOLAK',
+                terminal_from_status: existing.status_alur,
+                alasan_terminal: reason,
+                nip_peserta_masked: maskNipOfficer(existing.nip_peserta),
+              },
+            });
+            break;
+          }
+        }
+
+        const refreshed = await fetchNominasiRowById(tx, existing.id);
+        if (!refreshed) {
+          throw new Error('Failed to load disposed nominasi row');
+        }
+        return mapNominasiRow(refreshed, actor.role === 'VERIFIKATOR');
+      });
+
+      res.status(200).json(updatedDto);
+    }),
+  );
+
+  router.post(
+    '/:id/endorse',
+    requireAuth,
+    requireRole(['PIMPINAN']),
+    asyncHandler(async (req, res) => {
+      const actor = req.authUser!;
+      const { id } = uuidParamSchema.parse(req.params);
+      const payload = endorseNominasiSchema.parse(req.body ?? {});
+
+      const endorsedDto = await db.transaction(async (tx) => {
+        const lockRes = await tx.query<{
+          id: string;
+          nomor_surat: string;
+          nomor_surat_norm: string;
+          tahun_anggaran: number;
+          instansi_pengusul: string;
+          nama_peserta: string;
+          nip_peserta: string;
+          pdf_sha256: string;
+          status_alur: StatusAlur;
+          disposisi_status: DisposisiStatus;
+          row_version: number;
+        }>(
+          `SELECT
+             id, nomor_surat, nomor_surat_norm, tahun_anggaran,
+             instansi_pengusul, nama_peserta, nip_peserta, pdf_sha256,
+             status_alur, disposisi_status, row_version
+           FROM nominasi
+           WHERE id = $1 AND deleted_at IS NULL
+           FOR UPDATE`,
+          [id],
+        );
+
+        const existing = lockRes.rows[0];
+        if (!existing) {
+          throw new AppError(404, 'NOT_FOUND', 'Berkas nominasi tidak ditemukan.');
+        }
+
+        if (payload.row_version !== Number(existing.row_version)) {
+          throw new AppError(
+            409,
+            'VERSION_CONFLICT',
+            'Data nominasi telah diperbarui oleh pengguna lain. Muat ulang data sebelum mengesahkan.',
+          );
+        }
+
+        if (
+          !canTransition(existing.status_alur, 'DISAHKAN', actor.role) ||
+          existing.disposisi_status !== 'SELESAI'
+        ) {
+          throw new AppError(
+            409,
+            'ENDORSEMENT_NOT_READY',
+            `Pengesahan Tahap 04 hanya dapat dijalankan pada status DISPOSISI_DIPROSES dengan disposisi SELESAI (saat ini: ${existing.status_alur}/${existing.disposisi_status}).`,
+          );
+        }
+
+        const userRes = await tx.query<{ password_hash: string; is_active: boolean }>(
+          'SELECT password_hash, is_active FROM users WHERE id = $1 LIMIT 1',
+          [actor.id],
+        );
+        const pimpinanUser = userRes.rows[0];
+        if (
+          !pimpinanUser ||
+          !pimpinanUser.is_active ||
+          !verifyPassword(payload.password, pimpinanUser.password_hash)
+        ) {
+          throw new AppError(
+            401,
+            'INVALID_PASSWORD',
+            'Kata sandi konfirmasi Pimpinan tidak sesuai.',
+          );
+        }
+
+        const currentYear = new Date().getUTCFullYear();
+        const yearPrefix = `BSRE-SIM-${currentYear}-`;
+        const seqRes = await tx.query<{ pengesahan_nomor: string }>(
+          `SELECT pengesahan_nomor
+           FROM nominasi
+           WHERE pengesahan_nomor LIKE $1
+           ORDER BY pengesahan_nomor DESC
+           LIMIT 1`,
+          [`${yearPrefix}%`],
+        );
+        const latestNomor = seqRes.rows[0]?.pengesahan_nomor;
+        const parsedTail = latestNomor ? Number.parseInt(latestNomor.slice(-6), 10) : 0;
+        const nextSequence = Number.isFinite(parsedTail) && parsedTail >= 0 ? parsedTail + 1 : 1;
+
+        const endorsement = endorsementService.issueEndorsement(
+          {
+            id: existing.id,
+            nomor_surat: existing.nomor_surat,
+            nomor_surat_norm: existing.nomor_surat_norm,
+            tahun_anggaran: Number(existing.tahun_anggaran),
+            instansi_pengusul: existing.instansi_pengusul,
+            nama_peserta: existing.nama_peserta,
+            pdf_sha256: existing.pdf_sha256,
+          },
+          {
+            id: actor.id,
+            username: actor.username,
+            full_name: actor.full_name,
+          },
+          { sequenceNumber: nextSequence },
+        );
+
+        await tx.query(
+          `UPDATE nominasi
+           SET
+             status_alur = 'DISAHKAN',
+             pimpinan_id = $1,
+             pengesahan_nomor = $2,
+             pengesahan_digest_sha256 = $3,
+             pengesahan_mode = $4,
+             endorsed_at = $5::timestamptz,
+             row_version = row_version + 1,
+             updated_at = NOW()
+           WHERE id = $6`,
+          [
+            actor.id,
+            endorsement.pengesahan_nomor,
+            endorsement.pengesahan_digest_sha256,
+            endorsement.pengesahan_mode,
+            endorsement.endorsed_at,
+            existing.id,
+          ],
+        );
+
+        await recordAuditLog(tx, {
+          correlationId: req.correlationId,
+          actorId: actor.id,
+          actorRole: actor.role,
+          action: 'NOMINASI_ENDORSED',
+          entityType: 'nominasi',
+          entityId: existing.id,
+          summary: `Mengesahkan Tahap 04 nominasi ${existing.nomor_surat_norm} (${endorsement.pengesahan_nomor})`,
+          details: {
+            pengesahan_nomor: endorsement.pengesahan_nomor,
+            pengesahan_digest_sha256: endorsement.pengesahan_digest_sha256,
+            pengesahan_mode: endorsement.pengesahan_mode,
+            endorsed_at: endorsement.endorsed_at,
+            nip_peserta_masked: maskNipOfficer(existing.nip_peserta),
+          },
+        });
+
+        const refreshed = await fetchNominasiRowById(tx, existing.id);
+        if (!refreshed) {
+          throw new Error('Failed to load endorsed nominasi row');
+        }
+        return mapNominasiRow(refreshed, false);
+      });
+
+      res.status(200).json(endorsedDto);
     }),
   );
 
