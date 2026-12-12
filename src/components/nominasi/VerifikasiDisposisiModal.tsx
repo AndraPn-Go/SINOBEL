@@ -151,10 +151,13 @@ export function VerifikasiDisposisiModal({
       detail!.status_alur === 'PERLU_REVISI' ||
       detail!.status_alur === 'TERVERIFIKASI');
 
+  const isAlreadyVerified = detail?.status_alur === 'TERVERIFIKASI';
+
   const allChecklistChecked = CHECKLIST_KEYS.every((key) => Boolean(checklist[key]));
 
   const handleVerifyAction = async (targetStatus: 'TERVERIFIKASI' | 'PERLU_REVISI') => {
     if (!detail || !canVerify) return;
+    if (targetStatus === 'TERVERIFIKASI' && isAlreadyVerified) return;
     setActionError(null);
     setActionSuccess(null);
     setVersionConflict(false);
@@ -530,6 +533,11 @@ export function VerifikasiDisposisiModal({
                   Checklist verifikasi 5 syarat hanya dapat diubah oleh Tim Verifikator pada status
                   TERDAFTAR, PERLU_REVISI, atau TERVERIFIKASI.
                 </Alert>
+              ) : isAlreadyVerified ? (
+                <Alert variant="info" title="Status Sudah TERVERIFIKASI">
+                  Berkas sudah berstatus TERVERIFIKASI. Anda dapat mengembalikan berkas ke tahap
+                  revisi (PERLU_REVISI) apabila diperlukan perbaikan dokumen.
+                </Alert>
               ) : null}
 
               <div className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50 p-4">
@@ -600,7 +608,7 @@ export function VerifikasiDisposisiModal({
                   <Button
                     variant="primary"
                     loading={actionLoading}
-                    disabled={actionLoading || !allChecklistChecked}
+                    disabled={actionLoading || !allChecklistChecked || isAlreadyVerified}
                     onClick={() => void handleVerifyAction('TERVERIFIKASI')}
                   >
                     Lolos Verifikasi (TERVERIFIKASI)

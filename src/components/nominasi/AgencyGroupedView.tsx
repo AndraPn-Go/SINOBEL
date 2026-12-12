@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AgencySummaryItem, DisposisiStatus, StatusAlur } from '@shared/types';
 import { Alert, Badge, Button, Card } from '@/components/ui/Primitives';
 import { ApiError, apiFetchWithMeta } from '@/lib/api';
+import { parseValidTahunAnggaran } from '@/lib/format';
 
 export interface AgencySummaryFilterParams {
   q?: string;
@@ -33,18 +34,28 @@ export function AgencyGroupedView({
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const {
+    q = '',
+    status_alur = '',
+    disposisi_status = '',
+    kategori_id = '',
+    negara_mitra_id = '',
+    tahun_anggaran = '',
+  } = filters;
+
   const loadSummary = useCallback(async () => {
     setLoading(true);
     setErrorMessage(null);
 
     try {
       const params = new URLSearchParams();
-      if (filters.q?.trim()) params.set('q', filters.q.trim());
-      if (filters.status_alur) params.set('status_alur', filters.status_alur);
-      if (filters.disposisi_status) params.set('disposisi_status', filters.disposisi_status);
-      if (filters.kategori_id) params.set('kategori_id', filters.kategori_id);
-      if (filters.negara_mitra_id) params.set('negara_mitra_id', filters.negara_mitra_id);
-      if (filters.tahun_anggaran?.trim()) params.set('tahun_anggaran', filters.tahun_anggaran.trim());
+      if (q.trim()) params.set('q', q.trim());
+      if (status_alur) params.set('status_alur', status_alur);
+      if (disposisi_status) params.set('disposisi_status', disposisi_status);
+      if (kategori_id) params.set('kategori_id', kategori_id);
+      if (negara_mitra_id) params.set('negara_mitra_id', negara_mitra_id);
+      const validYear = parseValidTahunAnggaran(tahun_anggaran);
+      if (validYear) params.set('tahun_anggaran', validYear);
 
       const qs = params.toString();
       const url = qs
@@ -62,7 +73,7 @@ export function AgencyGroupedView({
     } finally {
       setLoading(false);
     }
-  }, [filters, refreshTick]);
+  }, [q, status_alur, disposisi_status, kategori_id, negara_mitra_id, tahun_anggaran, refreshTick]);
 
   useEffect(() => {
     void loadSummary();

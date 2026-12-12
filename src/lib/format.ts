@@ -25,3 +25,15 @@ export function formatBytes(bytes: number): string {
   }
   return `${(kb / 1024).toFixed(2)} MB`;
 }
+
+export function parseValidTahunAnggaran(raw: string | undefined): string | null {
+  const trimmed = raw?.trim() ?? '';
+  if (!/^\d{4}$/.test(trimmed)) {
+    return null;
+  }
+  const year = Number.parseInt(trimmed, 10);
+  if (year < 2020 || year > 2100) {
+    return null;
+  }
+  return trimmed;
+}

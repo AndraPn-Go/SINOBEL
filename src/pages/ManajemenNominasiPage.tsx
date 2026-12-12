@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/Primitives';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, apiFetch, apiFetchWithMeta } from '@/lib/api';
+import { parseValidTahunAnggaran } from '@/lib/format';
 
 interface NominasiListResponse {
   items: NominasiDTO[];
@@ -130,7 +131,8 @@ export function ManajemenNominasiPage() {
       if (disposisiStatus) params.set('disposisi_status', disposisiStatus);
       if (kategoriId) params.set('kategori_id', kategoriId);
       if (negaraMitraId) params.set('negara_mitra_id', negaraMitraId);
-      if (tahunAnggaran.trim()) params.set('tahun_anggaran', tahunAnggaran.trim());
+      const validYear = parseValidTahunAnggaran(tahunAnggaran);
+      if (validYear) params.set('tahun_anggaran', validYear);
       return params;
     },
     [q, instansi, statusAlur, disposisiStatus, kategoriId, negaraMitraId, tahunAnggaran],
@@ -233,6 +235,23 @@ export function ManajemenNominasiPage() {
   const hasActiveFilters = Boolean(
     q || instansi || statusAlur || disposisiStatus || kategoriId || negaraMitraId || tahunAnggaran,
   );
+
+  const agencyFilters = useMemo(
+    () => ({
+      q,
+      status_alur: statusAlur,
+      disposisi_status: disposisiStatus,
+      kategori_id: kategoriId,
+      negara_mitra_id: negaraMitraId,
+      tahun_anggaran: tahunAnggaran,
+    }),
+    [q, statusAlur, disposisiStatus, kategoriId, negaraMitraId, tahunAnggaran],
+  );
+
+  const tahunAnggaranError =
+    tahunAnggaran.trim().length >= 4 && !parseValidTahunAnggaran(tahunAnggaran)
+      ? 'Tahun anggaran harus 4 digit antara 2020 dan 2100.'
+      : undefined;
 
   const agencyFilterOptions = useMemo(() => {
     if (
@@ -477,6 +496,7 @@ export function ManajemenNominasiPage() {
             label="Tahun Anggaran"
             placeholder="Contoh: 2026"
             value={tahunAnggaran}
+            error={tahunAnggaranError}
             onChange={(event) => {
               setTahunAnggaran(event.target.value);
               setPage(1);
@@ -526,14 +546,7 @@ export function ManajemenNominasiPage() {
           aria-labelledby={`${tabIdPrefix}-tab-agencies`}
         >
           <AgencyGroupedView
-            filters={{
-              q,
-              status_alur: statusAlur,
-              disposisi_status: disposisiStatus,
-              kategori_id: kategoriId,
-              negara_mitra_id: negaraMitraId,
-              tahun_anggaran: tahunAnggaran,
-            }}
+            filters={agencyFilters}
             refreshTick={refreshTick}
             exportingAgency={exportingAgency}
             onSelectAgency={(selectedAgency) => {

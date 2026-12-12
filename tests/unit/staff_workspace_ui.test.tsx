@@ -680,4 +680,139 @@ describe('Task 9: Internal Staff Workspace UI', () => {
     fireEvent.click(screen.getByRole('button', { name: /Perbarui PDF Revisi/i }));
     expect(onRequestEditRevision).toHaveBeenCalledWith(revisiNominasi.id);
   });
+
+  it('(f) Fix Round 1: tahun_anggaran partial input skips 422 queries, TERVERIFIKASI disables Lolos Verifikasi, and AgencyGroupedView avoids spurious refetches on re-render', async () => {
+    const nominasiUrls: string[] = [];
+    let agencyFetchCount = 0;
+
+    const terverifikasiRecord = makeNominasi({
+      id: '44444444-4444-4444-8444-444444444430',
+      nomor_surat: 'B-130/KTLN/SETNEG/2026',
+      status_alur: 'TERVERIFIKASI',
+      checklist_syarat: {
+        surat_pengantar_kl: true,
+        sk_nip_asn: true,
+        loa_undangan_donor: true,
+        sertifikat_bahasa: true,
+        surat_tugas_belajar: true,
+      },
+      row_version: 2,
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url === '/api/auth/me') return jsonResponse(MOCK_VERIFIKATOR, 200);
+        if (url.startsWith('/api/kategori')) return jsonResponse({ items: MOCK_KATEGORI }, 200);
+        if (url.startsWith('/api/negara-mitra')) return jsonResponse({ items: MOCK_NEGARA }, 200);
+        if (url.startsWith('/api/nominasi/agencies-summary')) {
+          agencyFetchCount += 1;
+          return jsonResponse(
+            {
+              items: [
+                {
+                  instansi_pengusul: 'Kementerian Keuangan',
+                  total: 1,
+                  terdaftar: 0,
+                  perlu_revisi: 0,
+                  terverifikasi: 1,
+                  disposisi: 0,
+                  disahkan: 0,
+                  ditolak: 0,
+                },
+              ],
+            },
+            200,
+          );
+        }
+        if (url.startsWith('/api/nominasi?')) {
+          nominasiUrls.push(url);
+          return jsonResponse({ items: [terverifikasiRecord], total: 1, page: 1, limit: 10 }, 200);
+        }
+        if (url === `/api/nominasi/${terverifikasiRecord.id}`) {
+          return jsonResponse(terverifikasiRecord, 200);
+        }
+        return jsonResponse({ items: [] }, 200);
+      }),
+    );
+
+    // 1) Partial tahun_anggaran input must NOT send tahun_anggaran=202
+    const pageView = render(
+      createElement(
+        MemoryRouter,
+        { future: { v7_startTransition: true, v7_relativeSplatPath: true } },
+        createElement(AuthProvider, null, createElement(ManajemenNominasiPage)),
+      ),
+    );
+
+    await waitFor(() => {
+      expect(nominasiUrls.length).toBeGreaterThan(0);
+    });
+
+    const tahunInput = screen.getByLabelText(/Tahun Anggaran/i);
+    fireEvent.change(tahunInput, { target: { value: '202' } });
+    await waitFor(() => {
+      expect((tahunInput as HTMLInputElement).value).toBe('202');
+    });
+    expect(nominasiUrls.some((u) => u.includes('tahun_anggaran=202&') || u.endsWith('tahun_anggaran=202'))).toBe(false);
+
+    fireEvent.change(tahunInput, { target: { value: '2026' } });
+    await waitFor(() => {
+      expect(nominasiUrls.some((u) => u.includes('tahun_anggaran=2026'))).toBe(true);
+    });
+    pageView.unmount();
+
+    // 2) TERVERIFIKASI on Tab 2 keeps Lolos Verifikasi disabled while Kembalikan ke Revisi remains enabled
+    const modalView = render(
+      createElement(VerifikasiDisposisiModal, {
+        open: true,
+        nominasiId: terverifikasiRecord.id,
+        initialTab: 'verify',
+        user: MOCK_VERIFIKATOR,
+        onClose: vi.fn(),
+        onUpdated: vi.fn(),
+        onRequestEditRevision: vi.fn(),
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Berkas sudah berstatus TERVERIFIKASI/i)).toBeInTheDocument();
+    });
+
+    const lolosBtn = screen.getByRole('button', { name: /Lolos Verifikasi \(TERVERIFIKASI\)/i });
+    const revisiBtn = screen.getByRole('button', { name: /Kembalikan ke Revisi \(PERLU_REVISI\)/i });
+    expect(lolosBtn).toBeDisabled();
+    expect(revisiBtn).not.toBeDisabled();
+    modalView.unmount();
+
+    // 3) AgencyGroupedView does not spuriously refetch on parent re-render with fresh filter object reference
+    const agencyRerenderView = render(
+      createElement(AgencyGroupedView, {
+        filters: { q: 'andi', tahun_anggaran: '2026' },
+        refreshTick: 0,
+        exportingAgency: null,
+        onSelectAgency: vi.fn(),
+        onExportAgencyCsv: vi.fn(),
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Kementerian Keuangan')).toBeInTheDocument();
+    });
+    expect(agencyFetchCount).toBe(1);
+
+    agencyRerenderView.rerender(
+      createElement(AgencyGroupedView, {
+        filters: { q: 'andi', tahun_anggaran: '2026' },
+        refreshTick: 0,
+        exportingAgency: 'Kementerian Keuangan',
+        onSelectAgency: vi.fn(),
+        onExportAgencyCsv: vi.fn(),
+      }),
+    );
+
+    expect(agencyFetchCount).toBe(1);
+    agencyRerenderView.unmount();
+  });
 });
