@@ -50,7 +50,7 @@ function wrapPgliteExecutor(executor: PGlite | PGliteTransaction): DbExecutor {
       const res = await executor.query<T>(sql, params);
       return {
         rows: res.rows,
-        rowCount: res.affectedRows ?? res.rows.length,
+        rowCount: res.affectedRows || res.rows.length,
       };
     },
     async exec(sql: string): Promise<void> {
@@ -119,6 +119,17 @@ function createPgliteAdapter(pglite: PGlite): DbAdapter {
 }
 
 export async function createDbAdapter(config: AppConfig): Promise<DbAdapter> {
+  if (config.dbDriver === 'pg' && !config.databaseUrl) {
+    if (!config.dbFallbackPglite) {
+      throw new Error(
+        'DB_DRIVER is set to "pg" but DATABASE_URL is empty and DB_FALLBACK_PGLITE is disabled',
+      );
+    }
+    console.warn(
+      `[DB] DB_DRIVER is set to "pg" but DATABASE_URL is empty; falling back to PGlite at ${config.pgliteDataDir}`,
+    );
+  }
+
   if (config.dbDriver !== 'pglite' && config.databaseUrl) {
     const pool = new Pool({
       connectionString: config.databaseUrl,

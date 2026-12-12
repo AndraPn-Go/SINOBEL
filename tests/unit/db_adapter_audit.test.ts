@@ -116,6 +116,7 @@ describe('Dual-Adapter, migration, seed, and append-only audit', () => {
       'SELECT instansi_pengusul, status_alur, pdf_storage_key, pdf_sha256, pdf_size_bytes FROM nominasi',
     );
     expect(nominasiRes.rows).toHaveLength(12);
+    expect(nominasiRes.rowCount).toBe(nominasiRes.rows.length);
 
     const distinctAgencies = new Set(nominasiRes.rows.map((n) => n.instansi_pengusul));
     expect(distinctAgencies.size).toBeGreaterThanOrEqual(10);
@@ -181,6 +182,19 @@ describe('Dual-Adapter, migration, seed, and append-only audit', () => {
       db.query(`DELETE FROM log_aktivitas WHERE action = 'TEST_EVENT'`),
     ).rejects.toThrow(/append-only/i);
   }, 30_000);
+
+  it('rejects when dbDriver is pg, DATABASE_URL is empty, and dbFallbackPglite is false', async () => {
+    const tempRoot = createTempDir('sinobel-pg-reject-test-');
+    const config = loadConfig({
+      DATABASE_URL: '',
+      DB_DRIVER: 'pg',
+      DB_FALLBACK_PGLITE: 'false',
+      PGLITE_DATA_DIR: path.join(tempRoot, 'pglite'),
+      UPLOAD_DIR: path.join(tempRoot, 'uploads'),
+    });
+
+    await expect(createDbAdapter(config)).rejects.toThrow(/DATABASE_URL/i);
+  });
 
   it('hashes and verifies passwords using crypto.scrypt + timingSafeEqual', () => {
     const h = hashPassword('AdminKTLN!2026');
