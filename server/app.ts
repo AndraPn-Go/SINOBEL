@@ -1,0 +1,32 @@
+import cookieParser from 'cookie-parser';
+import express, { type Express } from 'express';
+import type { AppConfig } from './config';
+import type { DbAdapter } from './db/adapter';
+import { AppError, correlationId, errorHandler } from './middleware/security';
+import { createAuditLogsRouter } from './routes/auditLogs';
+import { createAuthRouter } from './routes/auth';
+import { createHealthRouter } from './routes/health';
+
+export function createApp(db: DbAdapter, config: AppConfig): Express {
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.locals.db = db;
+  app.locals.config = config;
+
+  app.use(correlationId);
+  app.use(express.json({ limit: '1mb' }));
+  app.use(cookieParser());
+
+  app.use('/api/health', createHealthRouter(db, config));
+  app.use('/api/auth', createAuthRouter(db, config));
+  app.use('/api/audit-logs', createAuditLogsRouter(db));
+
+  app.use('/api', (_req, _res, next) => {
+    next(new AppError(404, 'NOT_FOUND', 'Endpoint API tidak ditemukan.'));
+  });
+
+  app.use(errorHandler);
+
+  return app;
+}
