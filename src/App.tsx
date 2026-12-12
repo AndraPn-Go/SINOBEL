@@ -7,10 +7,13 @@ import { Alert, Card } from '@/components/ui/Primitives';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { InternalBerandaPage } from '@/pages/InternalBerandaPage';
+import { KategoriPage } from '@/pages/KategoriPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { ManajemenNominasiPage } from '@/pages/ManajemenNominasiPage';
+import { NegaraMitraPage } from '@/pages/NegaraMitraPage';
 import { PublicBerandaPage } from '@/pages/PublicBerandaPage';
 import { TentangPage } from '@/pages/TentangPage';
+import { UsersAdminPage } from '@/pages/UsersAdminPage';
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -59,23 +62,6 @@ function RequireRole({
   }
 
   return <>{children}</>;
-}
-
-function WorkspaceModuleNotice({ title, description }: { title: string; description: string }) {
-  return (
-    <Card className="p-6">
-      <h1 className="font-heading text-2xl font-bold text-slate-900">{title}</h1>
-      <p className="mt-2 text-sm text-slate-700">{description}</p>
-      <div className="mt-4">
-        <Link
-          to="/app"
-          className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-100"
-        >
-          Kembali ke Beranda Ruang Kerja
-        </Link>
-      </div>
-    </Card>
-  );
 }
 
 export function AppRoutes() {
@@ -143,10 +129,7 @@ export function AppRoutes() {
           element={
             <RequireAuth>
               <InternalLayout>
-                <WorkspaceModuleNotice
-                  title="Master Kategori Beasiswa"
-                  description="Pengelolaan 6 skema beasiswa luar negeri ASN sedang disiapkan."
-                />
+                <KategoriPage />
               </InternalLayout>
             </RequireAuth>
           }
@@ -156,10 +139,7 @@ export function AppRoutes() {
           element={
             <RequireAuth>
               <InternalLayout>
-                <WorkspaceModuleNotice
-                  title="Direktori Negara Mitra"
-                  description="Pengelolaan negara dan lembaga donor mitra sedang disiapkan."
-                />
+                <NegaraMitraPage />
               </InternalLayout>
             </RequireAuth>
           }
@@ -180,10 +160,7 @@ export function AppRoutes() {
             <RequireAuth>
               <InternalLayout>
                 <RequireRole allowed={['ADMIN']}>
-                  <WorkspaceModuleNotice
-                    title="Manajemen Pengguna Internal"
-                    description="Pengelolaan akun Administrator, Tim Verifikator, dan Pimpinan sedang disiapkan."
-                  />
+                  <UsersAdminPage />
                 </RequireRole>
               </InternalLayout>
             </RequireAuth>
