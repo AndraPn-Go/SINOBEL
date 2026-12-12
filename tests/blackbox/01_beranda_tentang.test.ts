@@ -277,7 +277,7 @@ describe('Black Box 01: Beranda Publik, Pelacak 4 Tahap, Navigasi Kontekstual, T
     expect(screen.queryByRole('link', { name: /^Masuk$/i })).not.toBeInTheDocument();
   });
 
-  it('Case 4: TentangPage displays Biro KTLN mandate, 4-stage workflow, UU PDP No. 27/2022 & SPBE governance, and live offline DB health indicator', async () => {
+  it('Case 4: TentangPage displays Biro KTLN mandate, 4-stage workflow, UU PDP No. 27/2022 & SPBE governance, and live/degraded offline DB health indicator', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -294,7 +294,7 @@ describe('Black Box 01: Beranda Publik, Pelacak 4 Tahap, Navigasi Kontekstual, T
       }),
     );
 
-    render(
+    const healthyView = render(
       createElement(
         MemoryRouter,
         { future: { v7_startTransition: true, v7_relativeSplatPath: true } },
@@ -306,11 +306,57 @@ describe('Black Box 01: Beranda Publik, Pelacak 4 Tahap, Navigasi Kontekstual, T
     expect(screen.getAllByText(/UU PDP|UU No\. 27 Tahun 2022|UU No\. 27\/2022/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/SPBE/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Biro KTLN/i).length).toBeGreaterThan(0);
+    expect(screen.getByText('Tahap 01')).toBeInTheDocument();
+    expect(screen.getByText('Tahap 02')).toBeInTheDocument();
+    expect(screen.getByText('Tahap 03')).toBeInTheDocument();
+    expect(screen.getByText('Tahap 04')).toBeInTheDocument();
+    expect(screen.getByText(/Terdaftar \(Registrasi Surat & PDF\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Verifikasi Kelengkapan \(5 Syarat\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Disposisi & Telaah Pimpinan/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Pengesahan Elektronik$/i)).toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getByText(/pglite/i)).toBeInTheDocument();
     });
     expect(screen.getByText(/001_init\.sql/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sehat \(Siap Operasi\)/i)).toBeInTheDocument();
+
+    healthyView.unmount();
+
+    // Verify 503 degraded HealthStatusDTO JSON is preserved and rendered
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url === '/api/health') {
+          return jsonResponse(
+            {
+              ok: false,
+              dbDriver: 'pg',
+              migrationVersion: null,
+              uploadDirWritable: false,
+            },
+            503,
+          );
+        }
+        return jsonResponse({ error: { code: 'UNAUTHORIZED', message: 'Unauthorized', correlationId: 'c2' } }, 401);
+      }),
+    );
+
+    render(
+      createElement(
+        MemoryRouter,
+        { future: { v7_startTransition: true, v7_relativeSplatPath: true } },
+        createElement(TentangPage),
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Perlu Perhatian/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/^pg$/i)).toBeInTheDocument();
+    expect(screen.getByText(/Belum Termigrasi/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tidak Dapat Menulis/i)).toBeInTheDocument();
   });
 
   it('Case 5: Offline bundle uses local @fontsource fonts in index.html/src/main.tsx with zero http:// or https:// CDN URLs', () => {

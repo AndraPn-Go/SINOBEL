@@ -72,14 +72,14 @@ export function InternalLayout({ children }: { children: ReactNode }) {
 
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
         <div className="h-1 bg-[#1E3A5F]" aria-hidden="true" />
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               aria-expanded={mobileMenuOpen}
               aria-controls="internal-mobile-nav"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 hover:bg-slate-100 lg:hidden"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-medium text-slate-900 hover:bg-slate-100 sm:gap-2 sm:px-3 lg:hidden"
             >
               {mobileMenuOpen ? (
                 <X className="h-5 w-5" aria-hidden="true" />
@@ -89,27 +89,27 @@ export function InternalLayout({ children }: { children: ReactNode }) {
               <span>Menu</span>
             </button>
 
-            <div>
-              <p className="font-heading text-base font-bold text-[#0F172A]">
+            <div className="min-w-0">
+              <p className="font-heading truncate text-sm font-bold text-[#0F172A] sm:text-base">
                 SINOBEL Workspace
               </p>
-              <p className="text-xs text-slate-600">
+              <p className="truncate text-xs text-slate-600">
                 Biro KTLN Kemensetneg RI
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <div className="hidden text-right sm:block">
               <p className="text-sm font-semibold text-slate-900">{user.full_name}</p>
               <p className="text-xs text-slate-600">
                 {user.jabatan} ({user.nip_petugas_masked})
               </p>
             </div>
-            <Badge tone="navy" title={ROLE_LABELS[user.role]}>
+            <Badge tone="navy" title={ROLE_LABELS[user.role]} className="hidden sm:inline-flex">
               {user.role}
             </Badge>
-            <Button variant="outline" size="md" onClick={handleLogout}>
+            <Button variant="outline" size="md" onClick={handleLogout} className="px-3 sm:px-4">
               <LogOut className="h-4 w-4" aria-hidden="true" />
               <span>Keluar</span>
             </Button>
@@ -122,9 +122,14 @@ export function InternalLayout({ children }: { children: ReactNode }) {
             aria-label="Navigasi seluler ruang kerja internal"
             className="border-t border-slate-200 bg-white px-4 py-3 lg:hidden"
           >
-            <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 sm:hidden">
-              <p className="text-sm font-semibold text-slate-900">{user.full_name}</p>
-              <p className="text-xs text-slate-600">{user.jabatan}</p>
+            <div className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 sm:hidden">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-slate-900">{user.full_name}</p>
+                <p className="truncate text-xs text-slate-600">{user.jabatan}</p>
+              </div>
+              <Badge tone="navy" title={ROLE_LABELS[user.role]} className="shrink-0">
+                {user.role}
+              </Badge>
             </div>
             <div className="flex flex-col gap-1.5">
               {visibleNavItems.map((item) => {

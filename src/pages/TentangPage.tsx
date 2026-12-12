@@ -2,13 +2,26 @@ import { CheckCircle2, Database, FileCheck2, HardDrive, ShieldCheck } from 'luci
 import { useCallback, useEffect, useState } from 'react';
 import { ENDORSEMENT_SIMULATION_LABEL } from '@shared/constants';
 import { Alert, Badge, Card } from '@/components/ui/Primitives';
-import { apiFetch } from '@/lib/api';
+import { WORKFLOW_STAGES } from '@/lib/workflow';
 
 interface HealthStatusDTO {
   ok: boolean;
   dbDriver: string;
   migrationVersion: string | null;
   uploadDirWritable: boolean;
+}
+
+function isHealthStatusDTO(value: unknown): value is HealthStatusDTO {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.ok === 'boolean' &&
+    typeof candidate.dbDriver === 'string' &&
+    (candidate.migrationVersion === null || typeof candidate.migrationVersion === 'string') &&
+    typeof candidate.uploadDirWritable === 'boolean'
+  );
 }
 
 const ROLE_GOVERNANCE = [
@@ -44,8 +57,20 @@ export function TentangPage() {
     setHealthLoading(true);
     setHealthError(null);
     try {
-      const data = await apiFetch<HealthStatusDTO>('/api/health', { method: 'GET' });
-      setHealth(data);
+      const response = await fetch('/api/health', {
+        method: 'GET',
+        credentials: 'include',
+      });
+      // /api/health returns 503 with valid HealthStatusDTO JSON when degraded.
+      if (response.status === 200 || response.status === 503) {
+        const parsed: unknown = await response.json();
+        if (isHealthStatusDTO(parsed)) {
+          setHealth(parsed);
+          return;
+        }
+      }
+      setHealth(null);
+      setHealthError('Status layanan basis data lokal belum dapat dimuat.');
     } catch {
       setHealth(null);
       setHealthError('Status layanan basis data lokal belum dapat dimuat.');
@@ -196,6 +221,39 @@ export function TentangPage() {
               </div>
             ) : null}
           </div>
+        </Card>
+      </section>
+
+      <section>
+        <Card className="p-6">
+          <div className="max-w-2xl space-y-1.5">
+            <h2 className="font-heading text-lg font-bold text-slate-900">
+              Alur Pemrosesan Berkas 4 Tahap
+            </h2>
+            <p className="text-sm text-slate-700">
+              Tahapan berurutan pengusulan beasiswa luar negeri ASN dari registrasi surat hingga
+              pengesahan akhir.
+            </p>
+          </div>
+
+          <ol className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+            {WORKFLOW_STAGES.map((item) => (
+              <li
+                key={item.step}
+                className="rounded-xl border border-slate-200 bg-slate-50 p-4"
+              >
+                <span className="inline-flex items-center rounded-md bg-[#1E3A5F] px-2.5 py-1 font-mono text-xs font-semibold text-white">
+                  Tahap {item.step}
+                </span>
+                <h3 className="font-heading mt-2.5 text-sm font-bold text-slate-900">
+                  {item.title}
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-700">
+                  {item.description}
+                </p>
+              </li>
+            ))}
+          </ol>
         </Card>
       </section>
 
