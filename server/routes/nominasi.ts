@@ -577,6 +577,16 @@ function extractPgUniqueInfo(err: unknown): { code?: string; constraint?: string
   return { message: typeof obj.message === 'string' ? obj.message : '' };
 }
 
+function isPengesahanUniqueCollision(err: unknown): boolean {
+  const info = extractPgUniqueInfo(err);
+  if (info.code !== '23505') return false;
+  const combined = `${info.constraint ?? ''} ${info.message}`;
+  return (
+    combined.includes('pengesahan_nomor') ||
+    combined.includes('nominasi_pengesahan_nomor_key')
+  );
+}
+
 function classifyPg23505(err: unknown): Mov3DuplicateError | null {
   const info = extractPgUniqueInfo(err);
   if (info.code !== '23505') return null;
@@ -2031,148 +2041,171 @@ export function createNominasiRouter(db: DbAdapter, config: AppConfig): Router {
       const { id } = uuidParamSchema.parse(req.params);
       const payload = endorseNominasiSchema.parse(req.body ?? {});
 
-      const endorsedDto = await db.transaction(async (tx) => {
-        const lockRes = await tx.query<{
-          id: string;
-          nomor_surat: string;
-          nomor_surat_norm: string;
-          tahun_anggaran: number;
-          instansi_pengusul: string;
-          nama_peserta: string;
-          nip_peserta: string;
-          pdf_sha256: string;
-          status_alur: StatusAlur;
-          disposisi_status: DisposisiStatus;
-          row_version: number;
-        }>(
-          `SELECT
-             id, nomor_surat, nomor_surat_norm, tahun_anggaran,
-             instansi_pengusul, nama_peserta, nip_peserta, pdf_sha256,
-             status_alur, disposisi_status, row_version
-           FROM nominasi
-           WHERE id = $1 AND deleted_at IS NULL
-           FOR UPDATE`,
-          [id],
-        );
+      const MAX_ENDORSE_ATTEMPTS = 5;
+      let endorsedDto: NominasiDTO | null = null;
 
-        const existing = lockRes.rows[0];
-        if (!existing) {
-          throw new AppError(404, 'NOT_FOUND', 'Berkas nominasi tidak ditemukan.');
+      for (let attempt = 1; attempt <= MAX_ENDORSE_ATTEMPTS; attempt += 1) {
+        try {
+          endorsedDto = await db.transaction(async (tx) => {
+            const lockRes = await tx.query<{
+              id: string;
+              nomor_surat: string;
+              nomor_surat_norm: string;
+              tahun_anggaran: number;
+              instansi_pengusul: string;
+              nama_peserta: string;
+              nip_peserta: string;
+              pdf_sha256: string;
+              status_alur: StatusAlur;
+              disposisi_status: DisposisiStatus;
+              row_version: number;
+            }>(
+              `SELECT
+                 id, nomor_surat, nomor_surat_norm, tahun_anggaran,
+                 instansi_pengusul, nama_peserta, nip_peserta, pdf_sha256,
+                 status_alur, disposisi_status, row_version
+               FROM nominasi
+               WHERE id = $1 AND deleted_at IS NULL
+               FOR UPDATE`,
+              [id],
+            );
+
+            const existing = lockRes.rows[0];
+            if (!existing) {
+              throw new AppError(404, 'NOT_FOUND', 'Berkas nominasi tidak ditemukan.');
+            }
+
+            if (payload.row_version !== Number(existing.row_version)) {
+              throw new AppError(
+                409,
+                'VERSION_CONFLICT',
+                'Data nominasi telah diperbarui oleh pengguna lain. Muat ulang data sebelum mengesahkan.',
+              );
+            }
+
+            if (
+              !canTransition(existing.status_alur, 'DISAHKAN', actor.role) ||
+              existing.disposisi_status !== 'SELESAI'
+            ) {
+              throw new AppError(
+                409,
+                'ENDORSEMENT_NOT_READY',
+                `Pengesahan Tahap 04 hanya dapat dijalankan pada status DISPOSISI_DIPROSES dengan disposisi SELESAI (saat ini: ${existing.status_alur}/${existing.disposisi_status}).`,
+              );
+            }
+
+            const userRes = await tx.query<{ password_hash: string; is_active: boolean }>(
+              'SELECT password_hash, is_active FROM users WHERE id = $1 LIMIT 1',
+              [actor.id],
+            );
+            const pimpinanUser = userRes.rows[0];
+            if (
+              !pimpinanUser ||
+              !pimpinanUser.is_active ||
+              !verifyPassword(payload.password, pimpinanUser.password_hash)
+            ) {
+              throw new AppError(
+                401,
+                'INVALID_PASSWORD',
+                'Kata sandi konfirmasi Pimpinan tidak sesuai.',
+              );
+            }
+
+            const issuedAt = new Date();
+            const currentYear = issuedAt.getUTCFullYear();
+            const yearPrefix = `BSRE-SIM-${currentYear}-`;
+            const seqRes = await tx.query<{ pengesahan_nomor: string }>(
+              `SELECT pengesahan_nomor
+               FROM nominasi
+               WHERE pengesahan_nomor LIKE $1
+               ORDER BY LENGTH(pengesahan_nomor) DESC, pengesahan_nomor DESC
+               LIMIT 1`,
+              [`${yearPrefix}%`],
+            );
+            const latestNomor = seqRes.rows[0]?.pengesahan_nomor;
+            const tailStr =
+              latestNomor && latestNomor.startsWith(yearPrefix)
+                ? latestNomor.slice(yearPrefix.length)
+                : '';
+            const parsedTail = tailStr ? Number.parseInt(tailStr, 10) : 0;
+            const nextSequence =
+              Number.isFinite(parsedTail) && parsedTail >= 0 ? parsedTail + 1 : 1;
+
+            const endorsement = endorsementService.issueEndorsement(
+              {
+                id: existing.id,
+                nomor_surat: existing.nomor_surat,
+                nomor_surat_norm: existing.nomor_surat_norm,
+                tahun_anggaran: Number(existing.tahun_anggaran),
+                instansi_pengusul: existing.instansi_pengusul,
+                nama_peserta: existing.nama_peserta,
+                pdf_sha256: existing.pdf_sha256,
+              },
+              {
+                id: actor.id,
+                username: actor.username,
+                full_name: actor.full_name,
+              },
+              { sequenceNumber: nextSequence, issuedAt },
+            );
+
+            await tx.query(
+              `UPDATE nominasi
+               SET
+                 status_alur = 'DISAHKAN',
+                 pimpinan_id = $1,
+                 pengesahan_nomor = $2,
+                 pengesahan_digest_sha256 = $3,
+                 pengesahan_mode = $4,
+                 endorsed_at = $5::timestamptz,
+                 row_version = row_version + 1,
+                 updated_at = NOW()
+               WHERE id = $6`,
+              [
+                actor.id,
+                endorsement.pengesahan_nomor,
+                endorsement.pengesahan_digest_sha256,
+                endorsement.pengesahan_mode,
+                endorsement.endorsed_at,
+                existing.id,
+              ],
+            );
+
+            await recordAuditLog(tx, {
+              correlationId: req.correlationId,
+              actorId: actor.id,
+              actorRole: actor.role,
+              action: 'NOMINASI_ENDORSED',
+              entityType: 'nominasi',
+              entityId: existing.id,
+              summary: `Mengesahkan Tahap 04 nominasi ${existing.nomor_surat_norm} (${endorsement.pengesahan_nomor})`,
+              details: {
+                pengesahan_nomor: endorsement.pengesahan_nomor,
+                pengesahan_digest_sha256: endorsement.pengesahan_digest_sha256,
+                pengesahan_mode: endorsement.pengesahan_mode,
+                endorsed_at: endorsement.endorsed_at,
+                nip_peserta_masked: maskNipOfficer(existing.nip_peserta),
+              },
+            });
+
+            const refreshed = await fetchNominasiRowById(tx, existing.id);
+            if (!refreshed) {
+              throw new Error('Failed to load endorsed nominasi row');
+            }
+            return mapNominasiRow(refreshed, false);
+          });
+          break;
+        } catch (err) {
+          if (isPengesahanUniqueCollision(err) && attempt < MAX_ENDORSE_ATTEMPTS) {
+            continue;
+          }
+          throw err;
         }
+      }
 
-        if (payload.row_version !== Number(existing.row_version)) {
-          throw new AppError(
-            409,
-            'VERSION_CONFLICT',
-            'Data nominasi telah diperbarui oleh pengguna lain. Muat ulang data sebelum mengesahkan.',
-          );
-        }
-
-        if (
-          !canTransition(existing.status_alur, 'DISAHKAN', actor.role) ||
-          existing.disposisi_status !== 'SELESAI'
-        ) {
-          throw new AppError(
-            409,
-            'ENDORSEMENT_NOT_READY',
-            `Pengesahan Tahap 04 hanya dapat dijalankan pada status DISPOSISI_DIPROSES dengan disposisi SELESAI (saat ini: ${existing.status_alur}/${existing.disposisi_status}).`,
-          );
-        }
-
-        const userRes = await tx.query<{ password_hash: string; is_active: boolean }>(
-          'SELECT password_hash, is_active FROM users WHERE id = $1 LIMIT 1',
-          [actor.id],
-        );
-        const pimpinanUser = userRes.rows[0];
-        if (
-          !pimpinanUser ||
-          !pimpinanUser.is_active ||
-          !verifyPassword(payload.password, pimpinanUser.password_hash)
-        ) {
-          throw new AppError(
-            401,
-            'INVALID_PASSWORD',
-            'Kata sandi konfirmasi Pimpinan tidak sesuai.',
-          );
-        }
-
-        const currentYear = new Date().getUTCFullYear();
-        const yearPrefix = `BSRE-SIM-${currentYear}-`;
-        const seqRes = await tx.query<{ pengesahan_nomor: string }>(
-          `SELECT pengesahan_nomor
-           FROM nominasi
-           WHERE pengesahan_nomor LIKE $1
-           ORDER BY pengesahan_nomor DESC
-           LIMIT 1`,
-          [`${yearPrefix}%`],
-        );
-        const latestNomor = seqRes.rows[0]?.pengesahan_nomor;
-        const parsedTail = latestNomor ? Number.parseInt(latestNomor.slice(-6), 10) : 0;
-        const nextSequence = Number.isFinite(parsedTail) && parsedTail >= 0 ? parsedTail + 1 : 1;
-
-        const endorsement = endorsementService.issueEndorsement(
-          {
-            id: existing.id,
-            nomor_surat: existing.nomor_surat,
-            nomor_surat_norm: existing.nomor_surat_norm,
-            tahun_anggaran: Number(existing.tahun_anggaran),
-            instansi_pengusul: existing.instansi_pengusul,
-            nama_peserta: existing.nama_peserta,
-            pdf_sha256: existing.pdf_sha256,
-          },
-          {
-            id: actor.id,
-            username: actor.username,
-            full_name: actor.full_name,
-          },
-          { sequenceNumber: nextSequence },
-        );
-
-        await tx.query(
-          `UPDATE nominasi
-           SET
-             status_alur = 'DISAHKAN',
-             pimpinan_id = $1,
-             pengesahan_nomor = $2,
-             pengesahan_digest_sha256 = $3,
-             pengesahan_mode = $4,
-             endorsed_at = $5::timestamptz,
-             row_version = row_version + 1,
-             updated_at = NOW()
-           WHERE id = $6`,
-          [
-            actor.id,
-            endorsement.pengesahan_nomor,
-            endorsement.pengesahan_digest_sha256,
-            endorsement.pengesahan_mode,
-            endorsement.endorsed_at,
-            existing.id,
-          ],
-        );
-
-        await recordAuditLog(tx, {
-          correlationId: req.correlationId,
-          actorId: actor.id,
-          actorRole: actor.role,
-          action: 'NOMINASI_ENDORSED',
-          entityType: 'nominasi',
-          entityId: existing.id,
-          summary: `Mengesahkan Tahap 04 nominasi ${existing.nomor_surat_norm} (${endorsement.pengesahan_nomor})`,
-          details: {
-            pengesahan_nomor: endorsement.pengesahan_nomor,
-            pengesahan_digest_sha256: endorsement.pengesahan_digest_sha256,
-            pengesahan_mode: endorsement.pengesahan_mode,
-            endorsed_at: endorsement.endorsed_at,
-            nip_peserta_masked: maskNipOfficer(existing.nip_peserta),
-          },
-        });
-
-        const refreshed = await fetchNominasiRowById(tx, existing.id);
-        if (!refreshed) {
-          throw new Error('Failed to load endorsed nominasi row');
-        }
-        return mapNominasiRow(refreshed, false);
-      });
+      if (!endorsedDto) {
+        throw new Error('Failed to issue endorsement after retries');
+      }
 
       res.status(200).json(endorsedDto);
     }),

@@ -498,13 +498,45 @@ describe('Black Box 04: Nominasi PDF, 5-Item Verification, Disposition, Stage 04
       });
     expect(wrongPassRes.status).toBe(401);
 
-    // 6d. Valid endorsement succeeds (200)
-    const endorseRes = await pimpinanAgent
-      .post(`/api/nominasi/${SEED_IDS.disposisiSelesai1}/endorse`)
+    // 6d. Prepare a second ready nomination (SEED_IDS.terverifikasi2) and endorse both concurrently
+    const prepAssign = await pimpinanAgent
+      .patch(`/api/nominasi/${SEED_IDS.terverifikasi2}/dispose`)
       .send({
+        row_version: notReadyDetail.body.row_version,
+        action: 'ASSIGN_PIC',
+        pic_user_id: USER_IDS.verifikator2,
+        instruksi_disposisi: 'Siapkan untuk pengesahan paralel Tahap 04.',
+      });
+    expect(prepAssign.status).toBe(200);
+
+    const prepProcess = await verif2Agent
+      .patch(`/api/nominasi/${SEED_IDS.terverifikasi2}/dispose`)
+      .send({
+        row_version: prepAssign.body.row_version,
+        disposisi_status: 'DIPROSES',
+      });
+    expect(prepProcess.status).toBe(200);
+
+    const prepComplete = await verif2Agent
+      .patch(`/api/nominasi/${SEED_IDS.terverifikasi2}/dispose`)
+      .send({
+        row_version: prepProcess.body.row_version,
+        disposisi_status: 'SELESAI',
+      });
+    expect(prepComplete.status).toBe(200);
+    const secondReadyRv: number = prepComplete.body.row_version;
+
+    const [endorseRes, endorseSecondRes] = await Promise.all([
+      pimpinanAgent.post(`/api/nominasi/${SEED_IDS.disposisiSelesai1}/endorse`).send({
         row_version: readyRv,
         password: 'PimpinanKtln!2026',
-      });
+      }),
+      pimpinanAgent.post(`/api/nominasi/${SEED_IDS.terverifikasi2}/endorse`).send({
+        row_version: secondReadyRv,
+        password: 'PimpinanKtln!2026',
+      }),
+    ]);
+
     expect(endorseRes.status).toBe(200);
     expect(endorseRes.body.status_alur).toBe('DISAHKAN');
     expect(endorseRes.body.pengesahan_nomor).toMatch(/^BSRE-SIM-\d{4}-\d{6}$/);
@@ -512,6 +544,13 @@ describe('Black Box 04: Nominasi PDF, 5-Item Verification, Disposition, Stage 04
     expect(endorseRes.body.pengesahan_mode).toBe(ENDORSEMENT_MODE_SIMULATION);
     expect(endorseRes.body.endorsed_at).toBeTruthy();
     expect(endorseRes.body.row_version).toBe(readyRv + 1);
+
+    expect(endorseSecondRes.status).toBe(200);
+    expect(endorseSecondRes.body.status_alur).toBe('DISAHKAN');
+    expect(endorseSecondRes.body.pengesahan_nomor).toMatch(/^BSRE-SIM-\d{4}-\d{6}$/);
+    expect(endorseSecondRes.body.pengesahan_digest_sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(endorseSecondRes.body.pengesahan_mode).toBe(ENDORSEMENT_MODE_SIMULATION);
+    expect(endorseSecondRes.body.pengesahan_nomor).not.toBe(endorseRes.body.pengesahan_nomor);
 
     // 6e. Audit log entry persisted & immutable trigger blocks UPDATE/DELETE on log_aktivitas
     const auditRes = await db.query<{ id: string; details_json: Record<string, unknown> }>(
