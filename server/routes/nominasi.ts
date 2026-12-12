@@ -10,6 +10,7 @@ import {
 import { canTransition } from '../../shared/fsm';
 import { maskNipOfficer, normalizeNomorSurat } from '../../shared/privacy';
 import type {
+  AgencySummaryItem,
   ChecklistSyarat,
   DisposisiStatus,
   NominasiDTO,
@@ -77,6 +78,7 @@ const nominasiFilterSchema = z.object({
   negara_mitra_id: z.string().uuid('ID negara mitra tidak valid.').optional(),
   tahun_anggaran: z.coerce.number().int().min(2020).max(2100).optional(),
   instansi_pengusul: z.string().trim().max(180).optional(),
+  instansi: z.string().trim().max(180).optional(),
 });
 
 const listQuerySchema = nominasiFilterSchema.extend({
@@ -714,8 +716,9 @@ function buildNominasiFilterWhere(filters: NominasiFilters): {
     conditions.push(`n.tahun_anggaran = $${params.length}`);
   }
 
-  if (filters.instansi_pengusul) {
-    params.push(filters.instansi_pengusul);
+  const instansiFilter = filters.instansi_pengusul || filters.instansi;
+  if (instansiFilter) {
+    params.push(instansiFilter);
     conditions.push(`LOWER(TRIM(n.instansi_pengusul)) = LOWER(TRIM($${params.length}))`);
   }
 
@@ -782,6 +785,7 @@ export function createNominasiRouter(db: DbAdapter, config: AppConfig): Router {
       const startMs = performance.now();
       const actor = req.authUser!;
       const filters = nominasiFilterSchema.parse(req.query);
+      const effectiveInstansi = filters.instansi_pengusul || filters.instansi;
       const { whereSql, params } = buildNominasiFilterWhere(filters);
 
       const dtos = await db.transaction(async (tx) => {
@@ -799,12 +803,12 @@ export function createNominasiRouter(db: DbAdapter, config: AppConfig): Router {
           actorRole: actor.role,
           action: 'CSV_EXPORTED',
           entityType: 'nominasi',
-          entityId: filters.instansi_pengusul ?? 'ALL',
-          summary: filters.instansi_pengusul
-            ? `Mengekspor CSV nominasi instansi ${filters.instansi_pengusul} (${mapped.length} baris)`
+          entityId: effectiveInstansi ?? 'ALL',
+          summary: effectiveInstansi
+            ? `Mengekspor CSV nominasi instansi ${effectiveInstansi} (${mapped.length} baris)`
             : `Mengekspor CSV nominasi seluruh instansi (${mapped.length} baris)`,
           details: {
-            instansi_pengusul: filters.instansi_pengusul ?? 'ALL',
+            instansi_pengusul: effectiveInstansi ?? 'ALL',
             row_count: mapped.length,
             status_alur: filters.status_alur ?? null,
             disposisi_status: filters.disposisi_status ?? null,
@@ -816,8 +820,8 @@ export function createNominasiRouter(db: DbAdapter, config: AppConfig): Router {
       });
 
       const csvContent = buildAgencyCsv(dtos);
-      const agencySlug = filters.instansi_pengusul
-        ? filters.instansi_pengusul
+      const agencySlug = effectiveInstansi
+        ? effectiveInstansi
             .toLowerCase()
             .replace(/[^a-z0-9]+/g, '-')
             .replace(/^-+|-+$/g, '')
@@ -831,6 +835,56 @@ export function createNominasiRouter(db: DbAdapter, config: AppConfig): Router {
       res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.status(200).send(csvContent);
+    }),
+  );
+
+  router.get(
+    '/agencies-summary',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const startMs = performance.now();
+      const filters = nominasiFilterSchema.parse(req.query);
+      const { whereSql, params } = buildNominasiFilterWhere(filters);
+
+      const summaryRes = await db.query<{
+        instansi_pengusul: string;
+        total: number;
+        terdaftar: number;
+        perlu_revisi: number;
+        terverifikasi: number;
+        disposisi: number;
+        disahkan: number;
+        ditolak: number;
+      }>(
+        `SELECT
+           n.instansi_pengusul,
+           COUNT(*)::int AS total,
+           COUNT(*) FILTER (WHERE n.status_alur = 'TERDAFTAR')::int AS terdaftar,
+           COUNT(*) FILTER (WHERE n.status_alur = 'PERLU_REVISI')::int AS perlu_revisi,
+           COUNT(*) FILTER (WHERE n.status_alur = 'TERVERIFIKASI')::int AS terverifikasi,
+           COUNT(*) FILTER (WHERE n.status_alur IN ('DISPOSISI_BARU', 'DISPOSISI_DIPROSES'))::int AS disposisi,
+           COUNT(*) FILTER (WHERE n.status_alur = 'DISAHKAN')::int AS disahkan,
+           COUNT(*) FILTER (WHERE n.status_alur = 'DITOLAK')::int AS ditolak
+         FROM nominasi n
+         ${whereSql}
+         GROUP BY n.instansi_pengusul
+         ORDER BY total DESC, n.instansi_pengusul ASC`,
+        params,
+      );
+
+      const items: AgencySummaryItem[] = summaryRes.rows.map((row) => ({
+        instansi_pengusul: row.instansi_pengusul,
+        total: Number(row.total),
+        terdaftar: Number(row.terdaftar),
+        perlu_revisi: Number(row.perlu_revisi),
+        terverifikasi: Number(row.terverifikasi),
+        disposisi: Number(row.disposisi),
+        disahkan: Number(row.disahkan),
+        ditolak: Number(row.ditolak),
+      }));
+
+      recordQueryTimingHeader(res, startMs, 'GET /api/nominasi/agencies-summary');
+      res.status(200).json({ items });
     }),
   );
 

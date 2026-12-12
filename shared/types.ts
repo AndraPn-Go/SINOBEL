@@ -227,3 +227,14 @@ export interface DashboardStatsDTO {
   }>;
   recent_logs: AuditLogDTO[];
 }
+
+export interface AgencySummaryItem {
+  instansi_pengusul: string;
+  total: number;
+  terdaftar: number;
+  perlu_revisi: number;
+  terverifikasi: number;
+  disposisi: number;
+  disahkan: number;
+  ditolak: number;
+}
