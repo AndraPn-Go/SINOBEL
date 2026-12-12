@@ -1,0 +1,1338 @@
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import { Router } from 'express';
+import { z } from 'zod';
+import {
+  CHECKLIST_KEYS,
+  DISPOSISI_STATUS,
+  STATUS_ALUR,
+} from '../../shared/constants';
+import { maskNipOfficer, normalizeNomorSurat } from '../../shared/privacy';
+import type {
+  ChecklistSyarat,
+  DisposisiStatus,
+  NominasiDTO,
+  ScholarshipCategoryType,
+  StatusAlur,
+} from '../../shared/types';
+import type { AppConfig } from '../config';
+import type { DbAdapter, DbExecutor } from '../db/adapter';
+import { requireAuth, requireRole } from '../middleware/auth';
+import { AppError, asyncHandler, recordQueryTimingHeader } from '../middleware/security';
+import { recordAuditLog } from '../services/audit';
+import {
+  createPdfUploadMiddleware,
+  deletePdfByKeyQuietly,
+  deletePdfFileQuietly,
+  inspectAndValidatePdf,
+  resolveSafePdfPath,
+  type StoredPdfMetadata,
+} from '../services/pdfStorage';
+
+const ALL_FALSE_CHECKLIST: ChecklistSyarat = {
+  surat_pengantar_kl: false,
+  sk_nip_asn: false,
+  loa_undangan_donor: false,
+  sertifikat_bahasa: false,
+  surat_tugas_belajar: false,
+};
+
+const uuidParamSchema = z.object({
+  id: z.string().uuid('ID nominasi tidak valid.'),
+});
+
+const nipPesertaSchema = z
+  .string()
+  .trim()
+  .regex(/^[0-9]{18}$/, 'NIP peserta harus tepat 18 digit angka.');
+
+const tanggalSuratSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal surat harus berformat YYYY-MM-DD.')
+  .refine((val) => {
+    const [year, month, day] = val.split('-').map(Number);
+    const utcDate = new Date(Date.UTC(year, month - 1, day));
+    return (
+      utcDate.getUTCFullYear() === year &&
+      utcDate.getUTCMonth() === month - 1 &&
+      utcDate.getUTCDate() === day
+    );
+  }, 'Tanggal surat tidak valid.');
+
+const confirmSoftDuplicateSchema = z
+  .union([z.boolean(), z.enum(['true', 'false'])])
+  .optional()
+  .transform((v) => v === true || v === 'true');
+
+const listQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(500).default(10),
+  q: z.string().trim().max(150).optional(),
+  status_alur: z.enum(STATUS_ALUR).optional(),
+  disposisi_status: z.enum(DISPOSISI_STATUS).optional(),
+  kategori_id: z.string().uuid('ID kategori tidak valid.').optional(),
+  negara_mitra_id: z.string().uuid('ID negara mitra tidak valid.').optional(),
+  tahun_anggaran: z.coerce.number().int().min(2020).max(2100).optional(),
+  instansi_pengusul: z.string().trim().max(180).optional(),
+});
+
+const checkDuplicateSchema = z.object({
+  nomor_surat: z.string().trim().max(120).optional(),
+  nip_peserta: nipPesertaSchema.optional(),
+  kategori_id: z.string().uuid('ID kategori tidak valid.').optional(),
+  tahun_anggaran: z.coerce.number().int().min(2020).max(2100).optional(),
+  nama_peserta: z.string().trim().max(150).optional(),
+  instansi_pengusul: z.string().trim().max(180).optional(),
+  exclude_id: z.string().uuid('ID nominasi tidak valid.').optional(),
+});
+
+const createNominasiSchema = z.object({
+  nomor_surat: z.string().trim().min(1, 'Nomor surat wajib diisi.').max(120),
+  tanggal_surat: tanggalSuratSchema,
+  tahun_anggaran: z.coerce
+    .number({ invalid_type_error: 'Tahun anggaran harus berupa angka.' })
+    .int('Tahun anggaran harus bilangan bulat.')
+    .min(2020, 'Tahun anggaran minimal 2020.')
+    .max(2100, 'Tahun anggaran maksimal 2100.'),
+  perihal: z.string().trim().min(1, 'Perihal surat wajib diisi.').max(255),
+  instansi_pengusul: z.string().trim().min(1, 'Instansi pengusul wajib diisi.').max(180),
+  nama_peserta: z.string().trim().min(1, 'Nama peserta wajib diisi.').max(150),
+  nip_peserta: nipPesertaSchema,
+  jabatan_peserta: z.string().trim().min(1, 'Jabatan peserta wajib diisi.').max(150),
+  kategori_id: z.string().uuid('Kategori beasiswa tidak valid.'),
+  negara_mitra_id: z.string().uuid('Negara mitra tidak valid.'),
+  confirm_soft_duplicate: confirmSoftDuplicateSchema,
+});
+
+const updateNominasiSchema = z.object({
+  row_version: z.coerce
+    .number({ invalid_type_error: 'Versi baris wajib disertakan.' })
+    .int('Versi baris tidak valid.')
+    .min(1, 'Versi baris tidak valid.'),
+  nomor_surat: z.string().trim().min(1, 'Nomor surat tidak boleh kosong.').max(120).optional(),
+  tanggal_surat: tanggalSuratSchema.optional(),
+  tahun_anggaran: z.coerce
+    .number({ invalid_type_error: 'Tahun anggaran harus berupa angka.' })
+    .int('Tahun anggaran harus bilangan bulat.')
+    .min(2020)
+    .max(2100)
+    .optional(),
+  perihal: z.string().trim().min(1, 'Perihal tidak boleh kosong.').max(255).optional(),
+  instansi_pengusul: z
+    .string()
+    .trim()
+    .min(1, 'Instansi pengusul tidak boleh kosong.')
+    .max(180)
+    .optional(),
+  nama_peserta: z.string().trim().min(1, 'Nama peserta tidak boleh kosong.').max(150).optional(),
+  nip_peserta: nipPesertaSchema.optional(),
+  jabatan_peserta: z
+    .string()
+    .trim()
+    .min(1, 'Jabatan peserta tidak boleh kosong.')
+    .max(150)
+    .optional(),
+  kategori_id: z.string().uuid('Kategori beasiswa tidak valid.').optional(),
+  negara_mitra_id: z.string().uuid('Negara mitra tidak valid.').optional(),
+  confirm_soft_duplicate: confirmSoftDuplicateSchema,
+});
+
+const deleteNominasiSchema = z.object({
+  alasan: z.string().trim().min(1).max(500).optional(),
+});
+
+interface NominasiRow {
+  id: string;
+  nomor_surat: string;
+  nomor_surat_norm: string;
+  tanggal_surat: string;
+  tahun_anggaran: number;
+  perihal: string;
+  instansi_pengusul: string;
+  nama_peserta: string;
+  nip_peserta: string;
+  jabatan_peserta: string;
+  kategori_id: string;
+  kategori_kode: string;
+  kategori_nama: string;
+  kategori_jenis: ScholarshipCategoryType;
+  negara_mitra_id: string;
+  negara_kode: string;
+  negara_nama: string;
+  lembaga_donor: string;
+  pdf_original_name: string;
+  pdf_storage_key: string;
+  pdf_size_bytes: number;
+  pdf_sha256: string;
+  pdf_version: number;
+  status_alur: StatusAlur;
+  checklist_syarat: Partial<ChecklistSyarat> | null;
+  verifikator_id: string | null;
+  verifikator_name: string | null;
+  catatan_verifikasi_internal: string | null;
+  catatan_revisi_publik: string | null;
+  verified_at: Date | string | null;
+  disposisi_status: DisposisiStatus;
+  pic_user_id: string | null;
+  pic_name: string | null;
+  instruksi_disposisi: string | null;
+  pimpinan_id: string | null;
+  pimpinan_name: string | null;
+  disposed_at: Date | string | null;
+  pengesahan_nomor: string | null;
+  pengesahan_digest_sha256: string | null;
+  pengesahan_mode: string | null;
+  endorsed_at: Date | string | null;
+  alasan_terminal: string | null;
+  terminal_from_status: StatusAlur | null;
+  created_by: string;
+  row_version: number;
+  created_at: Date | string;
+  updated_at: Date | string;
+}
+
+interface HardConflictMatch {
+  code: 'DUPLICATE_SURAT_NIP' | 'DUPLICATE_NIP_PROGRAM_YEAR';
+  message: string;
+  existing_id: string;
+  nomor_surat: string;
+}
+
+interface SoftDuplicateMatchDTO {
+  id: string;
+  nomor_surat: string;
+  nama_peserta: string;
+  nip_peserta_masked: string;
+  instansi_pengusul: string;
+  tahun_anggaran: number;
+  status_alur: StatusAlur;
+  kategori_nama: string;
+}
+
+class Mov3DuplicateError extends Error {
+  readonly code: 'DUPLICATE_SURAT_NIP' | 'DUPLICATE_NIP_PROGRAM_YEAR';
+  readonly existingId: string;
+  readonly existingNomorSurat: string;
+
+  constructor(
+    code: 'DUPLICATE_SURAT_NIP' | 'DUPLICATE_NIP_PROGRAM_YEAR',
+    message: string,
+    existingId: string,
+    existingNomorSurat: string,
+  ) {
+    super(message);
+    this.name = 'Mov3DuplicateError';
+    this.code = code;
+    this.existingId = existingId;
+    this.existingNomorSurat = existingNomorSurat;
+  }
+}
+
+function toIsoOrNull(value: Date | string | null): string | null {
+  if (value === null || value === undefined) return null;
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
+function toIsoString(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
+function normalizeChecklist(raw: Partial<ChecklistSyarat> | null | undefined): ChecklistSyarat {
+  const result = { ...ALL_FALSE_CHECKLIST };
+  if (raw) {
+    for (const key of CHECKLIST_KEYS) {
+      result[key] = Boolean(raw[key]);
+    }
+  }
+  return result;
+}
+
+function mapNominasiRow(row: NominasiRow, includeRawNip: boolean): NominasiDTO {
+  const dto: NominasiDTO = {
+    id: row.id,
+    nomor_surat: row.nomor_surat,
+    nomor_surat_norm: row.nomor_surat_norm,
+    tanggal_surat: row.tanggal_surat,
+    tahun_anggaran: Number(row.tahun_anggaran),
+    perihal: row.perihal,
+    instansi_pengusul: row.instansi_pengusul,
+    nama_peserta: row.nama_peserta,
+    nip_peserta_masked: maskNipOfficer(row.nip_peserta),
+    ...(includeRawNip ? { nip_peserta: row.nip_peserta } : {}),
+    jabatan_peserta: row.jabatan_peserta,
+    kategori_id: row.kategori_id,
+    kategori_kode: row.kategori_kode,
+    kategori_nama: row.kategori_nama,
+    kategori_jenis: row.kategori_jenis,
+    negara_mitra_id: row.negara_mitra_id,
+    negara_kode: row.negara_kode,
+    negara_nama: row.negara_nama,
+    lembaga_donor: row.lembaga_donor,
+    pdf_original_name: row.pdf_original_name,
+    pdf_size_bytes: Number(row.pdf_size_bytes),
+    pdf_sha256: row.pdf_sha256,
+    pdf_version: Number(row.pdf_version),
+    status_alur: row.status_alur,
+    checklist_syarat: normalizeChecklist(row.checklist_syarat),
+    verifikator_id: row.verifikator_id,
+    verifikator_name: row.verifikator_name,
+    catatan_verifikasi_internal: row.catatan_verifikasi_internal,
+    catatan_revisi_publik: row.catatan_revisi_publik,
+    verified_at: toIsoOrNull(row.verified_at),
+    disposisi_status: row.disposisi_status,
+    pic_user_id: row.pic_user_id,
+    pic_name: row.pic_name,
+    instruksi_disposisi: row.instruksi_disposisi,
+    pimpinan_id: row.pimpinan_id,
+    pimpinan_name: row.pimpinan_name,
+    disposed_at: toIsoOrNull(row.disposed_at),
+    pengesahan_nomor: row.pengesahan_nomor,
+    pengesahan_digest_sha256: row.pengesahan_digest_sha256,
+    pengesahan_mode: row.pengesahan_mode,
+    endorsed_at: toIsoOrNull(row.endorsed_at),
+    alasan_terminal: row.alasan_terminal,
+    terminal_from_status: row.terminal_from_status,
+    created_by: row.created_by,
+    row_version: Number(row.row_version),
+    created_at: toIsoString(row.created_at),
+    updated_at: toIsoString(row.updated_at),
+  };
+  return dto;
+}
+
+const NOMINASI_SELECT_SQL = `
+  SELECT
+    n.id,
+    n.nomor_surat,
+    n.nomor_surat_norm,
+    TO_CHAR(n.tanggal_surat, 'YYYY-MM-DD') AS tanggal_surat,
+    n.tahun_anggaran,
+    n.perihal,
+    n.instansi_pengusul,
+    n.nama_peserta,
+    n.nip_peserta,
+    n.jabatan_peserta,
+    n.kategori_id,
+    k.kode_kategori AS kategori_kode,
+    k.nama_program AS kategori_nama,
+    k.jenis_dokumen AS kategori_jenis,
+    n.negara_mitra_id,
+    nm.kode_negara AS negara_kode,
+    nm.nama_negara AS negara_nama,
+    nm.lembaga_donor AS lembaga_donor,
+    n.pdf_original_name,
+    n.pdf_storage_key,
+    n.pdf_size_bytes,
+    n.pdf_sha256,
+    n.pdf_version,
+    n.status_alur,
+    n.checklist_syarat,
+    n.verifikator_id,
+    uv.full_name AS verifikator_name,
+    n.catatan_verifikasi_internal,
+    n.catatan_revisi_publik,
+    n.verified_at,
+    n.disposisi_status,
+    n.pic_user_id,
+    upic.full_name AS pic_name,
+    n.instruksi_disposisi,
+    n.pimpinan_id,
+    upimp.full_name AS pimpinan_name,
+    n.disposed_at,
+    n.pengesahan_nomor,
+    n.pengesahan_digest_sha256,
+    n.pengesahan_mode,
+    n.endorsed_at,
+    n.alasan_terminal,
+    n.terminal_from_status,
+    n.created_by,
+    n.row_version,
+    n.created_at,
+    n.updated_at
+  FROM nominasi n
+  INNER JOIN kategori k ON k.id = n.kategori_id
+  INNER JOIN negara_mitra nm ON nm.id = n.negara_mitra_id
+  LEFT JOIN users uv ON uv.id = n.verifikator_id
+  LEFT JOIN users upic ON upic.id = n.pic_user_id
+  LEFT JOIN users upimp ON upimp.id = n.pimpinan_id
+`;
+
+async function fetchNominasiRowById(
+  executor: DbExecutor,
+  id: string,
+  includeDeleted = false,
+): Promise<NominasiRow | null> {
+  const deletedClause = includeDeleted ? '' : 'AND n.deleted_at IS NULL';
+  const res = await executor.query<NominasiRow>(
+    `${NOMINASI_SELECT_SQL} WHERE n.id = $1 ${deletedClause} LIMIT 1`,
+    [id],
+  );
+  return res.rows[0] ?? null;
+}
+
+async function detectHardConflict(
+  executor: DbExecutor,
+  params: {
+    nomorSuratNorm?: string;
+    nipPeserta?: string;
+    kategoriId?: string;
+    tahunAnggaran?: number;
+    excludeId?: string;
+  },
+): Promise<HardConflictMatch | null> {
+  const excludeId = params.excludeId ?? null;
+
+  if (params.nomorSuratNorm && params.nipPeserta) {
+    const suratNipRes = await executor.query<{ id: string; nomor_surat: string }>(
+      `SELECT id, nomor_surat
+       FROM nominasi
+       WHERE deleted_at IS NULL
+         AND status_alur NOT IN ('DITOLAK', 'DIBATALKAN')
+         AND nomor_surat_norm = $1
+         AND nip_peserta = $2
+         AND ($3::uuid IS NULL OR id <> $3)
+       LIMIT 1`,
+      [params.nomorSuratNorm, params.nipPeserta, excludeId],
+    );
+
+    const existing = suratNipRes.rows[0];
+    if (existing) {
+      return {
+        code: 'DUPLICATE_SURAT_NIP',
+        message:
+          'Nominasi ditolak (MOV-3): kombinasi Nomor Surat Pengantar dan NIP peserta sudah terdaftar aktif.',
+        existing_id: existing.id,
+        nomor_surat: existing.nomor_surat,
+      };
+    }
+  }
+
+  if (params.nipPeserta && params.kategoriId && params.tahunAnggaran !== undefined) {
+    const nipKatTahunRes = await executor.query<{ id: string; nomor_surat: string }>(
+      `SELECT id, nomor_surat
+       FROM nominasi
+       WHERE deleted_at IS NULL
+         AND status_alur NOT IN ('DITOLAK', 'DIBATALKAN')
+         AND nip_peserta = $1
+         AND kategori_id = $2
+         AND tahun_anggaran = $3
+         AND ($4::uuid IS NULL OR id <> $4)
+       LIMIT 1`,
+      [params.nipPeserta, params.kategoriId, params.tahunAnggaran, excludeId],
+    );
+
+    const existing = nipKatTahunRes.rows[0];
+    if (existing) {
+      return {
+        code: 'DUPLICATE_NIP_PROGRAM_YEAR',
+        message:
+          'Nominasi ditolak (MOV-3): NIP peserta sudah memiliki nominasi aktif pada kategori dan tahun anggaran yang sama.',
+        existing_id: existing.id,
+        nomor_surat: existing.nomor_surat,
+      };
+    }
+  }
+
+  return null;
+}
+
+async function findSoftDuplicateMatches(
+  executor: DbExecutor,
+  params: {
+    namaPeserta: string;
+    instansiPengusul: string;
+    tahunAnggaran: number;
+    nipPeserta?: string;
+    excludeId?: string;
+  },
+): Promise<SoftDuplicateMatchDTO[]> {
+  const res = await executor.query<{
+    id: string;
+    nomor_surat: string;
+    nama_peserta: string;
+    nip_peserta: string;
+    instansi_pengusul: string;
+    tahun_anggaran: number;
+    status_alur: StatusAlur;
+    kategori_nama: string;
+  }>(
+    `SELECT
+       n.id,
+       n.nomor_surat,
+       n.nama_peserta,
+       n.nip_peserta,
+       n.instansi_pengusul,
+       n.tahun_anggaran,
+       n.status_alur,
+       k.nama_program AS kategori_nama
+     FROM nominasi n
+     INNER JOIN kategori k ON k.id = n.kategori_id
+     WHERE n.deleted_at IS NULL
+       AND n.status_alur NOT IN ('DITOLAK', 'DIBATALKAN')
+       AND LOWER(TRIM(n.nama_peserta)) = LOWER(TRIM($1))
+       AND LOWER(TRIM(n.instansi_pengusul)) = LOWER(TRIM($2))
+       AND n.tahun_anggaran = $3
+       AND ($4::text IS NULL OR n.nip_peserta <> $4)
+       AND ($5::uuid IS NULL OR n.id <> $5)
+     ORDER BY n.updated_at DESC
+     LIMIT 5`,
+    [
+      params.namaPeserta,
+      params.instansiPengusul,
+      params.tahunAnggaran,
+      params.nipPeserta ?? null,
+      params.excludeId ?? null,
+    ],
+  );
+
+  return res.rows.map((row) => ({
+    id: row.id,
+    nomor_surat: row.nomor_surat,
+    nama_peserta: row.nama_peserta,
+    nip_peserta_masked: maskNipOfficer(row.nip_peserta),
+    instansi_pengusul: row.instansi_pengusul,
+    tahun_anggaran: Number(row.tahun_anggaran),
+    status_alur: row.status_alur,
+    kategori_nama: row.kategori_nama,
+  }));
+}
+
+function extractPgUniqueInfo(err: unknown): { code?: string; constraint?: string; message: string } {
+  if (typeof err !== 'object' || err === null) {
+    return { message: String(err) };
+  }
+  const obj = err as { code?: unknown; constraint?: unknown; message?: unknown; cause?: unknown };
+  if (typeof obj.code === 'string') {
+    return {
+      code: obj.code,
+      constraint: typeof obj.constraint === 'string' ? obj.constraint : undefined,
+      message: typeof obj.message === 'string' ? obj.message : '',
+    };
+  }
+  if (obj.cause !== undefined) {
+    return extractPgUniqueInfo(obj.cause);
+  }
+  return { message: typeof obj.message === 'string' ? obj.message : '' };
+}
+
+function classifyPg23505(err: unknown): Mov3DuplicateError | null {
+  const info = extractPgUniqueInfo(err);
+  if (info.code !== '23505') return null;
+
+  const combined = `${info.constraint ?? ''} ${info.message}`;
+  if (combined.includes('uq_nominasi_surat_nip_aktif')) {
+    return new Mov3DuplicateError(
+      'DUPLICATE_SURAT_NIP',
+      'Nominasi ditolak (MOV-3): kombinasi Nomor Surat Pengantar dan NIP peserta sudah terdaftar aktif.',
+      'constraint-uq_nominasi_surat_nip_aktif',
+      '',
+    );
+  }
+  if (combined.includes('uq_nominasi_nip_kategori_tahun_aktif')) {
+    return new Mov3DuplicateError(
+      'DUPLICATE_NIP_PROGRAM_YEAR',
+      'Nominasi ditolak (MOV-3): NIP peserta sudah memiliki nominasi aktif pada kategori dan tahun anggaran yang sama.',
+      'constraint-uq_nominasi_nip_kategori_tahun_aktif',
+      '',
+    );
+  }
+  return null;
+}
+
+async function recordDuplicateBlockedAudit(
+  db: DbAdapter,
+  params: {
+    correlationId?: string;
+    actorId: string;
+    actorRole: string;
+    error: Mov3DuplicateError;
+    nomorSuratNorm: string;
+    nipPeserta: string;
+    kategoriId: string;
+    tahunAnggaran: number;
+    targetId?: string;
+  },
+): Promise<void> {
+  const maskedNip = maskNipOfficer(params.nipPeserta);
+  await recordAuditLog(db, {
+    correlationId: params.correlationId,
+    actorId: params.actorId,
+    actorRole: params.actorRole,
+    action: 'DUPLICATE_BLOCKED',
+    entityType: 'nominasi',
+    entityId: params.targetId ?? params.error.existingId,
+    summary: `Blokir duplikasi MOV-3 (${params.error.code}) untuk surat ${params.nomorSuratNorm} NIP ${maskedNip}`,
+    details: {
+      duplicate_code: params.error.code,
+      existing_id: params.error.existingId,
+      nomor_surat_norm: params.nomorSuratNorm,
+      nip_peserta_masked: maskedNip,
+      kategori_id: params.kategoriId,
+      tahun_anggaran: params.tahunAnggaran,
+    },
+  });
+}
+
+async function assertReferenceEntitiesActive(
+  tx: DbExecutor,
+  kategoriId: string,
+  negaraMitraId: string,
+  checkKategori: boolean,
+  checkNegara: boolean,
+): Promise<void> {
+  if (checkKategori) {
+    const katRes = await tx.query<{ id: string }>(
+      'SELECT id FROM kategori WHERE id = $1 AND is_active = TRUE LIMIT 1',
+      [kategoriId],
+    );
+    if (!katRes.rows[0]) {
+      throw new AppError(422, 'INVALID_KATEGORI', 'Kategori beasiswa tidak ditemukan atau tidak aktif.');
+    }
+  }
+  if (checkNegara) {
+    const negRes = await tx.query<{ id: string }>(
+      'SELECT id FROM negara_mitra WHERE id = $1 AND is_active = TRUE LIMIT 1',
+      [negaraMitraId],
+    );
+    if (!negRes.rows[0]) {
+      throw new AppError(422, 'INVALID_NEGARA_MITRA', 'Negara mitra tidak ditemukan atau tidak aktif.');
+    }
+  }
+}
+
+export function createNominasiRouter(db: DbAdapter, config: AppConfig): Router {
+  const router = Router();
+  const uploadSinglePdf = createPdfUploadMiddleware(config);
+
+  // =========================================================================
+  // STATIC ROUTES MUST BE REGISTERED BEFORE ANY PARAMETERIZED /:id ROUTES
+  // (Reserve space here for Task 6 /export-csv and Task 7 /agencies-summary)
+  // =========================================================================
+
+  router.post(
+    '/check-duplicate',
+    requireAuth,
+    requireRole(['VERIFIKATOR']),
+    asyncHandler(async (req, res) => {
+      const payload = checkDuplicateSchema.parse(req.body ?? {});
+      const nomorSuratNorm = payload.nomor_surat
+        ? normalizeNomorSurat(payload.nomor_surat)
+        : undefined;
+
+      const hardConflict = await detectHardConflict(db, {
+        nomorSuratNorm,
+        nipPeserta: payload.nip_peserta,
+        kategoriId: payload.kategori_id,
+        tahunAnggaran: payload.tahun_anggaran,
+        excludeId: payload.exclude_id,
+      });
+
+      let matches: SoftDuplicateMatchDTO[] = [];
+      if (
+        payload.nama_peserta &&
+        payload.instansi_pengusul &&
+        payload.tahun_anggaran !== undefined
+      ) {
+        matches = await findSoftDuplicateMatches(db, {
+          namaPeserta: payload.nama_peserta,
+          instansiPengusul: payload.instansi_pengusul,
+          tahunAnggaran: payload.tahun_anggaran,
+          nipPeserta: payload.nip_peserta,
+          excludeId: payload.exclude_id,
+        });
+      }
+
+      res.status(200).json({
+        has_soft_duplicate: matches.length > 0,
+        hard_conflict: hardConflict,
+        matches,
+      });
+    }),
+  );
+
+  router.get(
+    '/',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const startMs = performance.now();
+      const query = listQuerySchema.parse(req.query);
+      const offset = (query.page - 1) * query.limit;
+
+      const conditions: string[] = ['n.deleted_at IS NULL'];
+      const params: unknown[] = [];
+
+      if (query.q) {
+        params.push(`%${query.q}%`);
+        const p = `$${params.length}`;
+        conditions.push(
+          `(n.nomor_surat ILIKE ${p} OR n.nama_peserta ILIKE ${p} OR n.nip_peserta ILIKE ${p} OR n.perihal ILIKE ${p} OR n.instansi_pengusul ILIKE ${p})`,
+        );
+      }
+
+      if (query.status_alur) {
+        params.push(query.status_alur);
+        conditions.push(`n.status_alur = $${params.length}`);
+      }
+
+      if (query.disposisi_status) {
+        params.push(query.disposisi_status);
+        conditions.push(`n.disposisi_status = $${params.length}`);
+      }
+
+      if (query.kategori_id) {
+        params.push(query.kategori_id);
+        conditions.push(`n.kategori_id = $${params.length}`);
+      }
+
+      if (query.negara_mitra_id) {
+        params.push(query.negara_mitra_id);
+        conditions.push(`n.negara_mitra_id = $${params.length}`);
+      }
+
+      if (query.tahun_anggaran !== undefined) {
+        params.push(query.tahun_anggaran);
+        conditions.push(`n.tahun_anggaran = $${params.length}`);
+      }
+
+      if (query.instansi_pengusul) {
+        params.push(query.instansi_pengusul);
+        conditions.push(`LOWER(TRIM(n.instansi_pengusul)) = LOWER(TRIM($${params.length}))`);
+      }
+
+      const whereSql = `WHERE ${conditions.join(' AND ')}`;
+
+      const countRes = await db.query<{ total: number }>(
+        `SELECT COUNT(*)::int AS total FROM nominasi n ${whereSql}`,
+        params,
+      );
+      const total = Number(countRes.rows[0]?.total ?? 0);
+
+      const listParams = [...params, query.limit, offset];
+      const limitParam = `$${listParams.length - 1}`;
+      const offsetParam = `$${listParams.length}`;
+
+      const rowsRes = await db.query<NominasiRow>(
+        `${NOMINASI_SELECT_SQL}
+         ${whereSql}
+         ORDER BY n.created_at DESC, n.id ASC
+         LIMIT ${limitParam} OFFSET ${offsetParam}`,
+        listParams,
+      );
+
+      recordQueryTimingHeader(res, startMs, 'GET /api/nominasi');
+      res.status(200).json({
+        items: rowsRes.rows.map((row) => mapNominasiRow(row, false)),
+        total,
+        page: query.page,
+        limit: query.limit,
+      });
+    }),
+  );
+
+  router.post(
+    '/',
+    requireAuth,
+    requireRole(['VERIFIKATOR']),
+    uploadSinglePdf,
+    asyncHandler(async (req, res) => {
+      const actor = req.authUser!;
+      const activeConfig = (req.app.locals.config as AppConfig | undefined) ?? config;
+      const uploadedFile = req.file;
+      let storedPdf: StoredPdfMetadata | null = null;
+
+      try {
+        if (!uploadedFile) {
+          throw new AppError(422, 'PDF_REQUIRED', 'Berkas PDF nominasi wajib dilampirkan.');
+        }
+
+        storedPdf = await inspectAndValidatePdf(uploadedFile, activeConfig.maxPdfBytes);
+        const payload = createNominasiSchema.parse(req.body ?? {});
+        const nomorSuratNorm = normalizeNomorSurat(payload.nomor_surat);
+        const newId = randomUUID();
+
+        let createdDto: NominasiDTO;
+        try {
+          createdDto = await db.transaction(async (tx) => {
+            await assertReferenceEntitiesActive(
+              tx,
+              payload.kategori_id,
+              payload.negara_mitra_id,
+              true,
+              true,
+            );
+
+            const hardConflict = await detectHardConflict(tx, {
+              nomorSuratNorm,
+              nipPeserta: payload.nip_peserta,
+              kategoriId: payload.kategori_id,
+              tahunAnggaran: payload.tahun_anggaran,
+            });
+            if (hardConflict) {
+              throw new Mov3DuplicateError(
+                hardConflict.code,
+                hardConflict.message,
+                hardConflict.existing_id,
+                hardConflict.nomor_surat,
+              );
+            }
+
+            const softMatches = await findSoftDuplicateMatches(tx, {
+              namaPeserta: payload.nama_peserta,
+              instansiPengusul: payload.instansi_pengusul,
+              tahunAnggaran: payload.tahun_anggaran,
+              nipPeserta: payload.nip_peserta,
+            });
+
+            if (softMatches.length > 0 && !payload.confirm_soft_duplicate) {
+              throw new AppError(
+                409,
+                'SOFT_DUPLICATE_WARNING',
+                'Ditemukan nominasi aktif dengan nama peserta, instansi pengusul, dan tahun anggaran yang sama pada NIP berbeda. Konfirmasi untuk melanjutkan.',
+                { matches: softMatches },
+              );
+            }
+
+            await tx.query(
+              `INSERT INTO nominasi (
+                 id, nomor_surat, nomor_surat_norm, tanggal_surat, tahun_anggaran,
+                 perihal, instansi_pengusul, nama_peserta, nip_peserta, jabatan_peserta,
+                 kategori_id, negara_mitra_id,
+                 pdf_original_name, pdf_storage_key, pdf_size_bytes, pdf_sha256, pdf_version,
+                 status_alur, checklist_syarat, disposisi_status, created_by, row_version
+               ) VALUES (
+                 $1, $2, $3, $4::date, $5,
+                 $6, $7, $8, $9, $10,
+                 $11, $12,
+                 $13, $14, $15, $16, 1,
+                 'TERDAFTAR', $17::jsonb, 'BELUM', $18, 1
+               )`,
+              [
+                newId,
+                payload.nomor_surat,
+                nomorSuratNorm,
+                payload.tanggal_surat,
+                payload.tahun_anggaran,
+                payload.perihal,
+                payload.instansi_pengusul,
+                payload.nama_peserta,
+                payload.nip_peserta,
+                payload.jabatan_peserta,
+                payload.kategori_id,
+                payload.negara_mitra_id,
+                storedPdf!.originalName,
+                storedPdf!.storageKey,
+                storedPdf!.sizeBytes,
+                storedPdf!.sha256,
+                JSON.stringify(ALL_FALSE_CHECKLIST),
+                actor.id,
+              ],
+            );
+
+            await recordAuditLog(tx, {
+              correlationId: req.correlationId,
+              actorId: actor.id,
+              actorRole: actor.role,
+              action: 'NOMINASI_CREATED',
+              entityType: 'nominasi',
+              entityId: newId,
+              summary: `Mencatat nominasi ${nomorSuratNorm} atas nama ${payload.nama_peserta}`,
+              details: {
+                nomor_surat_norm: nomorSuratNorm,
+                nip_peserta_masked: maskNipOfficer(payload.nip_peserta),
+                kategori_id: payload.kategori_id,
+                negara_mitra_id: payload.negara_mitra_id,
+                tahun_anggaran: payload.tahun_anggaran,
+                pdf_sha256: storedPdf!.sha256,
+              },
+            });
+
+            if (softMatches.length > 0 && payload.confirm_soft_duplicate) {
+              await recordAuditLog(tx, {
+                correlationId: req.correlationId,
+                actorId: actor.id,
+                actorRole: actor.role,
+                action: 'SOFT_DUPLICATE_OVERRIDDEN',
+                entityType: 'nominasi',
+                entityId: newId,
+                summary: `Konfirmasi lanjut peringatan lunak duplikat untuk ${payload.nama_peserta} (${payload.instansi_pengusul}, ${payload.tahun_anggaran})`,
+                details: {
+                  matched_ids: softMatches.map((m) => m.id),
+                  nip_peserta_masked: maskNipOfficer(payload.nip_peserta),
+                },
+              });
+            }
+
+            const createdRow = await fetchNominasiRowById(tx, newId);
+            if (!createdRow) {
+              throw new Error('Failed to load newly created nominasi row');
+            }
+            return mapNominasiRow(createdRow, true);
+          });
+        } catch (err) {
+          const dupErr = err instanceof Mov3DuplicateError ? err : classifyPg23505(err);
+          if (dupErr) {
+            await recordDuplicateBlockedAudit(db, {
+              correlationId: req.correlationId,
+              actorId: actor.id,
+              actorRole: actor.role,
+              error: dupErr,
+              nomorSuratNorm,
+              nipPeserta: payload.nip_peserta,
+              kategoriId: payload.kategori_id,
+              tahunAnggaran: payload.tahun_anggaran,
+            });
+            throw new AppError(409, dupErr.code, dupErr.message, {
+              existing_id: dupErr.existingId,
+            });
+          }
+          throw err;
+        }
+
+        res.status(201).json(createdDto);
+      } catch (err) {
+        await deletePdfFileQuietly(uploadedFile?.path);
+        throw err;
+      }
+    }),
+  );
+
+  // =========================================================================
+  // PARAMETERIZED /:id ROUTES
+  // =========================================================================
+
+  router.get(
+    '/:id',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const { id } = uuidParamSchema.parse(req.params);
+      const row = await fetchNominasiRowById(db, id);
+      if (!row) {
+        throw new AppError(404, 'NOT_FOUND', 'Berkas nominasi tidak ditemukan.');
+      }
+
+      const includeRawNip = req.authUser!.role === 'VERIFIKATOR';
+      res.status(200).json(mapNominasiRow(row, includeRawNip));
+    }),
+  );
+
+  router.put(
+    '/:id',
+    requireAuth,
+    requireRole(['VERIFIKATOR']),
+    uploadSinglePdf,
+    asyncHandler(async (req, res) => {
+      const actor = req.authUser!;
+      const activeConfig = (req.app.locals.config as AppConfig | undefined) ?? config;
+      const uploadedFile = req.file;
+
+      try {
+        const { id } = uuidParamSchema.parse(req.params);
+        const storedPdf = uploadedFile
+          ? await inspectAndValidatePdf(uploadedFile, activeConfig.maxPdfBytes)
+          : null;
+        const payload = updateNominasiSchema.parse(req.body ?? {});
+
+        let oldPdfKeyToDelete: string | null = null;
+        let auditNip = '';
+        let auditNomorNorm = '';
+        let auditKategoriId = '';
+        let auditTahun = 0;
+
+        let updatedDto: NominasiDTO;
+        try {
+          updatedDto = await db.transaction(async (tx) => {
+            const lockRes = await tx.query<{
+              id: string;
+              status_alur: StatusAlur;
+              row_version: number;
+              pdf_storage_key: string;
+              pdf_original_name: string;
+              pdf_size_bytes: number;
+              pdf_sha256: string;
+              pdf_version: number;
+              checklist_syarat: Partial<ChecklistSyarat> | null;
+              nomor_surat: string;
+              tanggal_surat: string;
+              tahun_anggaran: number;
+              perihal: string;
+              instansi_pengusul: string;
+              nama_peserta: string;
+              nip_peserta: string;
+              jabatan_peserta: string;
+              kategori_id: string;
+              negara_mitra_id: string;
+            }>(
+              `SELECT
+                 id, status_alur, row_version,
+                 pdf_storage_key, pdf_original_name, pdf_size_bytes, pdf_sha256, pdf_version,
+                 checklist_syarat,
+                 nomor_surat, TO_CHAR(tanggal_surat, 'YYYY-MM-DD') AS tanggal_surat,
+                 tahun_anggaran, perihal, instansi_pengusul, nama_peserta,
+                 nip_peserta, jabatan_peserta, kategori_id, negara_mitra_id
+               FROM nominasi
+               WHERE id = $1 AND deleted_at IS NULL
+               FOR UPDATE`,
+              [id],
+            );
+
+            const existing = lockRes.rows[0];
+            if (!existing) {
+              throw new AppError(404, 'NOT_FOUND', 'Berkas nominasi tidak ditemukan.');
+            }
+
+            if (existing.status_alur !== 'TERDAFTAR' && existing.status_alur !== 'PERLU_REVISI') {
+              throw new AppError(
+                409,
+                'INVALID_STATUS_FOR_EDIT',
+                `Nominasi berstatus ${existing.status_alur} tidak dapat disunting melalui formulir edit.`,
+              );
+            }
+
+            if (payload.row_version !== Number(existing.row_version)) {
+              throw new AppError(
+                409,
+                'VERSION_CONFLICT',
+                'Data nominasi telah diperbarui oleh pengguna lain. Muat ulang data sebelum menyimpan.',
+              );
+            }
+
+            const nextNomorSurat = payload.nomor_surat ?? existing.nomor_surat;
+            const nextNomorSuratNorm = normalizeNomorSurat(nextNomorSurat);
+            const nextTanggalSurat = payload.tanggal_surat ?? existing.tanggal_surat;
+            const nextTahun = payload.tahun_anggaran ?? Number(existing.tahun_anggaran);
+            const nextPerihal = payload.perihal ?? existing.perihal;
+            const nextInstansi = payload.instansi_pengusul ?? existing.instansi_pengusul;
+            const nextNamaPeserta = payload.nama_peserta ?? existing.nama_peserta;
+            const nextNipPeserta = payload.nip_peserta ?? existing.nip_peserta;
+            const nextJabatanPeserta = payload.jabatan_peserta ?? existing.jabatan_peserta;
+            const nextKategoriId = payload.kategori_id ?? existing.kategori_id;
+            const nextNegaraId = payload.negara_mitra_id ?? existing.negara_mitra_id;
+
+            auditNip = nextNipPeserta;
+            auditNomorNorm = nextNomorSuratNorm;
+            auditKategoriId = nextKategoriId;
+            auditTahun = nextTahun;
+
+            await assertReferenceEntitiesActive(
+              tx,
+              nextKategoriId,
+              nextNegaraId,
+              nextKategoriId !== existing.kategori_id,
+              nextNegaraId !== existing.negara_mitra_id,
+            );
+
+            const hardConflict = await detectHardConflict(tx, {
+              nomorSuratNorm: nextNomorSuratNorm,
+              nipPeserta: nextNipPeserta,
+              kategoriId: nextKategoriId,
+              tahunAnggaran: nextTahun,
+              excludeId: existing.id,
+            });
+            if (hardConflict) {
+              throw new Mov3DuplicateError(
+                hardConflict.code,
+                hardConflict.message,
+                hardConflict.existing_id,
+                hardConflict.nomor_surat,
+              );
+            }
+
+            const identityChanged =
+              nextNamaPeserta.trim().toLowerCase() !== existing.nama_peserta.trim().toLowerCase() ||
+              nextInstansi.trim().toLowerCase() !== existing.instansi_pengusul.trim().toLowerCase() ||
+              nextTahun !== Number(existing.tahun_anggaran) ||
+              nextNipPeserta !== existing.nip_peserta;
+
+            let softMatches: SoftDuplicateMatchDTO[] = [];
+            if (identityChanged) {
+              softMatches = await findSoftDuplicateMatches(tx, {
+                namaPeserta: nextNamaPeserta,
+                instansiPengusul: nextInstansi,
+                tahunAnggaran: nextTahun,
+                nipPeserta: nextNipPeserta,
+                excludeId: existing.id,
+              });
+              if (softMatches.length > 0 && !payload.confirm_soft_duplicate) {
+                throw new AppError(
+                  409,
+                  'SOFT_DUPLICATE_WARNING',
+                  'Ditemukan nominasi aktif dengan nama peserta, instansi pengusul, dan tahun anggaran yang sama pada NIP berbeda. Konfirmasi untuk melanjutkan.',
+                  { matches: softMatches },
+                );
+              }
+            }
+
+            const nextPdfOriginalName = storedPdf ? storedPdf.originalName : existing.pdf_original_name;
+            const nextPdfStorageKey = storedPdf ? storedPdf.storageKey : existing.pdf_storage_key;
+            const nextPdfSizeBytes = storedPdf ? storedPdf.sizeBytes : Number(existing.pdf_size_bytes);
+            const nextPdfSha256 = storedPdf ? storedPdf.sha256 : existing.pdf_sha256;
+            const nextPdfVersion = storedPdf
+              ? Number(existing.pdf_version) + 1
+              : Number(existing.pdf_version);
+
+            if (storedPdf) {
+              oldPdfKeyToDelete = existing.pdf_storage_key;
+            }
+
+            const coreIdentityChanged =
+              nextNomorSuratNorm !== normalizeNomorSurat(existing.nomor_surat) ||
+              nextNipPeserta !== existing.nip_peserta ||
+              nextKategoriId !== existing.kategori_id ||
+              nextNegaraId !== existing.negara_mitra_id ||
+              nextTahun !== Number(existing.tahun_anggaran);
+
+            const shouldResetChecklist =
+              existing.status_alur === 'PERLU_REVISI' && (Boolean(storedPdf) || coreIdentityChanged);
+
+            const nextChecklist = shouldResetChecklist
+              ? ALL_FALSE_CHECKLIST
+              : normalizeChecklist(existing.checklist_syarat);
+
+            await tx.query(
+              `UPDATE nominasi
+               SET
+                 nomor_surat = $1,
+                 nomor_surat_norm = $2,
+                 tanggal_surat = $3::date,
+                 tahun_anggaran = $4,
+                 perihal = $5,
+                 instansi_pengusul = $6,
+                 nama_peserta = $7,
+                 nip_peserta = $8,
+                 jabatan_peserta = $9,
+                 kategori_id = $10,
+                 negara_mitra_id = $11,
+                 pdf_original_name = $12,
+                 pdf_storage_key = $13,
+                 pdf_size_bytes = $14,
+                 pdf_sha256 = $15,
+                 pdf_version = $16,
+                 checklist_syarat = $17::jsonb,
+                 row_version = row_version + 1,
+                 updated_at = NOW()
+               WHERE id = $18`,
+              [
+                nextNomorSurat,
+                nextNomorSuratNorm,
+                nextTanggalSurat,
+                nextTahun,
+                nextPerihal,
+                nextInstansi,
+                nextNamaPeserta,
+                nextNipPeserta,
+                nextJabatanPeserta,
+                nextKategoriId,
+                nextNegaraId,
+                nextPdfOriginalName,
+                nextPdfStorageKey,
+                nextPdfSizeBytes,
+                nextPdfSha256,
+                nextPdfVersion,
+                JSON.stringify(nextChecklist),
+                existing.id,
+              ],
+            );
+
+            await recordAuditLog(tx, {
+              correlationId: req.correlationId,
+              actorId: actor.id,
+              actorRole: actor.role,
+              action: 'NOMINASI_UPDATED',
+              entityType: 'nominasi',
+              entityId: existing.id,
+              summary: `Memperbarui berkas nominasi ${nextNomorSuratNorm} (${existing.status_alur})`,
+              details: {
+                nomor_surat_norm: nextNomorSuratNorm,
+                nip_peserta_masked: maskNipOfficer(nextNipPeserta),
+                pdf_replaced: Boolean(storedPdf),
+                pdf_version: nextPdfVersion,
+                checklist_reset: shouldResetChecklist,
+              },
+            });
+
+            if (softMatches.length > 0 && payload.confirm_soft_duplicate) {
+              await recordAuditLog(tx, {
+                correlationId: req.correlationId,
+                actorId: actor.id,
+                actorRole: actor.role,
+                action: 'SOFT_DUPLICATE_OVERRIDDEN',
+                entityType: 'nominasi',
+                entityId: existing.id,
+                summary: `Konfirmasi lanjut peringatan lunak duplikat saat sunting ${nextNamaPeserta}`,
+                details: {
+                  matched_ids: softMatches.map((m) => m.id),
+                  nip_peserta_masked: maskNipOfficer(nextNipPeserta),
+                },
+              });
+            }
+
+            const refreshedRow = await fetchNominasiRowById(tx, existing.id);
+            if (!refreshedRow) {
+              throw new Error('Failed to load updated nominasi row');
+            }
+            return mapNominasiRow(refreshedRow, true);
+          });
+        } catch (err) {
+          const dupErr = err instanceof Mov3DuplicateError ? err : classifyPg23505(err);
+          if (dupErr) {
+            await recordDuplicateBlockedAudit(db, {
+              correlationId: req.correlationId,
+              actorId: actor.id,
+              actorRole: actor.role,
+              error: dupErr,
+              nomorSuratNorm: auditNomorNorm,
+              nipPeserta: auditNip,
+              kategoriId: auditKategoriId,
+              tahunAnggaran: auditTahun,
+              targetId: id,
+            });
+            throw new AppError(409, dupErr.code, dupErr.message, {
+              existing_id: dupErr.existingId,
+            });
+          }
+          throw err;
+        }
+
+        // Only unlink the old PDF AFTER the DB transaction has committed
+        if (oldPdfKeyToDelete) {
+          await deletePdfByKeyQuietly(activeConfig.uploadDir, oldPdfKeyToDelete);
+        }
+
+        res.status(200).json(updatedDto);
+      } catch (err) {
+        await deletePdfFileQuietly(uploadedFile?.path);
+        throw err;
+      }
+    }),
+  );
+
+  router.delete(
+    '/:id',
+    requireAuth,
+    requireRole(['ADMIN']),
+    asyncHandler(async (req, res) => {
+      const actor = req.authUser!;
+      const { id } = uuidParamSchema.parse(req.params);
+      const body = deleteNominasiSchema.parse(req.body ?? {});
+
+      const deletedDto = await db.transaction(async (tx) => {
+        const lockRes = await tx.query<{
+          id: string;
+          status_alur: StatusAlur;
+          nomor_surat_norm: string;
+          nip_peserta: string;
+          nama_peserta: string;
+        }>(
+          `SELECT id, status_alur, nomor_surat_norm, nip_peserta, nama_peserta
+           FROM nominasi
+           WHERE id = $1 AND deleted_at IS NULL
+           FOR UPDATE`,
+          [id],
+        );
+
+        const existing = lockRes.rows[0];
+        if (!existing) {
+          throw new AppError(404, 'NOT_FOUND', 'Berkas nominasi tidak ditemukan.');
+        }
+
+        if (existing.status_alur === 'DISAHKAN') {
+          throw new AppError(
+            409,
+            'IMMUTABLE_RECORD',
+            'Nominasi yang telah disahkan (DISAHKAN) bersifat imutabel dan tidak dapat dibatalkan.',
+          );
+        }
+
+        const reason = body.alasan ?? 'Dibatalkan dan dihapus lunak oleh Administrator';
+        await tx.query(
+          `UPDATE nominasi
+           SET
+             status_alur = 'DIBATALKAN',
+             deleted_at = NOW(),
+             alasan_terminal = $1,
+             terminal_from_status = $2,
+             row_version = row_version + 1,
+             updated_at = NOW()
+           WHERE id = $3`,
+          [reason, existing.status_alur, existing.id],
+        );
+
+        await recordAuditLog(tx, {
+          correlationId: req.correlationId,
+          actorId: actor.id,
+          actorRole: actor.role,
+          action: 'NOMINASI_DELETED',
+          entityType: 'nominasi',
+          entityId: existing.id,
+          summary: `Membatalkan dan menghapus lunak nominasi ${existing.nomor_surat_norm} (${existing.nama_peserta})`,
+          details: {
+            nomor_surat_norm: existing.nomor_surat_norm,
+            nip_peserta_masked: maskNipOfficer(existing.nip_peserta),
+            terminal_from_status: existing.status_alur,
+            alasan: reason,
+          },
+        });
+
+        const updatedRow = await fetchNominasiRowById(tx, existing.id, true);
+        if (!updatedRow) {
+          throw new Error('Failed to load soft-deleted nominasi row');
+        }
+        return mapNominasiRow(updatedRow, false);
+      });
+
+      res.status(200).json(deletedDto);
+    }),
+  );
+
+  router.get(
+    '/:id/pdf',
+    requireAuth,
+    asyncHandler(async (req, res, next) => {
+      const { id } = uuidParamSchema.parse(req.params);
+      const activeConfig = (req.app.locals.config as AppConfig | undefined) ?? config;
+
+      const fileRes = await db.query<{
+        pdf_storage_key: string;
+        pdf_original_name: string;
+      }>(
+        `SELECT pdf_storage_key, pdf_original_name
+         FROM nominasi
+         WHERE id = $1 AND deleted_at IS NULL
+         LIMIT 1`,
+        [id],
+      );
+
+      const record = fileRes.rows[0];
+      if (!record) {
+        throw new AppError(404, 'NOT_FOUND', 'Berkas nominasi tidak ditemukan.');
+      }
+
+      const fullPath = resolveSafePdfPath(activeConfig.uploadDir, record.pdf_storage_key);
+      let stat: fs.Stats;
+      try {
+        stat = await fs.promises.stat(fullPath);
+      } catch {
+        throw new AppError(404, 'PDF_FILE_NOT_FOUND', 'Berkas PDF tidak ditemukan di penyimpanan.');
+      }
+
+      const safeDisplayName = record.pdf_original_name.replace(/["\r\n\\]/g, '_') || 'dokumen.pdf';
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename="${safeDisplayName}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Length', String(stat.size));
+
+      const stream = fs.createReadStream(fullPath);
+      stream.on('error', (err) => {
+        if (!res.headersSent) {
+          next(err);
+        } else {
+          res.destroy(err);
+        }
+      });
+      stream.pipe(res);
+    }),
+  );
+
+  return router;
+}

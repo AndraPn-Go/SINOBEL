@@ -8,6 +8,7 @@ import { createAuthRouter } from './routes/auth';
 import { createHealthRouter } from './routes/health';
 import { createKategoriRouter } from './routes/kategori';
 import { createNegaraMitraRouter } from './routes/negaraMitra';
+import { createNominasiRouter } from './routes/nominasi';
 import { createUsersRouter } from './routes/users';
 
 export function createApp(db: DbAdapter, config: AppConfig): Express {
@@ -25,6 +26,7 @@ export function createApp(db: DbAdapter, config: AppConfig): Express {
   app.use('/api/auth', createAuthRouter(db, config));
   app.use('/api/kategori', createKategoriRouter(db));
   app.use('/api/negara-mitra', createNegaraMitraRouter(db));
+  app.use('/api/nominasi', createNominasiRouter(db, config));
   app.use('/api/users', createUsersRouter(db));
   app.use('/api/audit-logs', createAuditLogsRouter(db));
 
