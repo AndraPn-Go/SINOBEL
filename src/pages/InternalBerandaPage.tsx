@@ -159,7 +159,7 @@ export function InternalBerandaPage() {
           <div className="flex shrink-0 flex-wrap gap-2.5">
             <Link
               to="/app/nominasi"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1E3A5F] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#152A45]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F42C0] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1F06AC]"
             >
               <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
               <span>Buka Manajemen Nominasi</span>
@@ -209,7 +209,7 @@ export function InternalBerandaPage() {
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
               Siap Disposisi Pimpinan
             </p>
-            <p className="mt-2 font-heading text-2xl font-bold text-[#1E3A5F]">
+            <p className="mt-2 font-heading text-2xl font-bold text-[#0F42C0]">
               {stats.kpi.terverifikasi}
             </p>
             <p className="mt-1 text-xs text-slate-600">Status TERVERIFIKASI (5 syarat lengkap)</p>
@@ -245,14 +245,14 @@ export function InternalBerandaPage() {
           <Card className="p-5 lg:col-span-8">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
               <div className="flex items-center gap-2">
-                <ClipboardCheck className="h-5 w-5 text-[#1E3A5F]" aria-hidden="true" />
+                <ClipboardCheck className="h-5 w-5 text-[#0F42C0]" aria-hidden="true" />
                 <h2 className="font-heading text-lg font-bold text-slate-900">
                   {roleMeta.queueTitle}
                 </h2>
               </div>
               <Link
                 to="/app/nominasi"
-                className="text-sm font-semibold text-[#1E3A5F] hover:underline"
+                className="text-sm font-semibold text-[#0F42C0] hover:text-[#1F06AC] hover:underline"
               >
                 Lihat Semua di Manajemen Nominasi
               </Link>
@@ -312,7 +312,7 @@ export function InternalBerandaPage() {
 
           <Card className="space-y-4 p-5 lg:col-span-4">
             <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
-              <UserCheck className="h-5 w-5 text-[#1E3A5F]" aria-hidden="true" />
+              <UserCheck className="h-5 w-5 text-[#0F42C0]" aria-hidden="true" />
               <h2 className="font-heading text-lg font-bold text-slate-900">
                 Kewenangan & Tautan Cepat
               </h2>
@@ -358,7 +358,7 @@ export function InternalBerandaPage() {
 
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
               <div className="flex items-center gap-1.5 font-semibold text-slate-900">
-                <ShieldCheck className="h-4 w-4 text-[#1E3A5F]" aria-hidden="true" />
+                <ShieldCheck className="h-4 w-4 text-[#0F42C0]" aria-hidden="true" />
                 <span>Sesi Resmi Terbatas Peran</span>
               </div>
               <p className="mt-1">

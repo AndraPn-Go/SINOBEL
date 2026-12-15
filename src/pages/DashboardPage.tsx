@@ -70,7 +70,7 @@ export function DashboardPage() {
             </Button>
             <Link
               to="/app/nominasi"
-              className="inline-flex min-h-[44px] items-center rounded-lg bg-[#1E3A5F] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#152A45]"
+              className="inline-flex min-h-[44px] items-center rounded-lg bg-[#0F42C0] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1F06AC]"
             >
               Buka Manajemen Nominasi
             </Link>
@@ -119,7 +119,7 @@ export function DashboardPage() {
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
                 Terverifikasi / Disposisi
               </p>
-              <p className="mt-2 font-heading text-3xl font-bold text-[#1E3A5F]">
+              <p className="mt-2 font-heading text-3xl font-bold text-[#0F42C0]">
                 {stats.kpi.terverifikasi + activeDispositionTotal}
               </p>
               <p className="mt-1.5 text-xs text-slate-600">
@@ -202,7 +202,7 @@ export function DashboardPage() {
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             <Card className="p-5 lg:col-span-7">
               <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
-                <BarChart3 className="h-5 w-5 text-[#1E3A5F]" aria-hidden="true" />
+                <BarChart3 className="h-5 w-5 text-[#0F42C0]" aria-hidden="true" />
                 <div>
                   <h2 className="font-heading text-base font-bold text-slate-900">
                     Distribusi Nominasi pada 6 Skema Beasiswa Luar Negeri ASN
@@ -244,7 +244,7 @@ export function DashboardPage() {
                           aria-label={`${item.nama_program}: ${item.total} dari ${item.kuota_tahunan} kuota`}
                         >
                           <div
-                            className="h-full rounded-full bg-[#1E3A5F] transition-all"
+                            className="h-full rounded-full bg-gradient-to-r from-[#1F06AC] via-[#0F42C0] to-[#5882E8] transition-all"
                             style={{ width: `${ratio}%` }}
                           />
                         </div>
@@ -257,7 +257,7 @@ export function DashboardPage() {
 
             <Card className="p-5 lg:col-span-5">
               <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
-                <Globe2 className="h-5 w-5 text-[#1E3A5F]" aria-hidden="true" />
+                <Globe2 className="h-5 w-5 text-[#0F42C0]" aria-hidden="true" />
                 <div>
                   <h2 className="font-heading text-base font-bold text-slate-900">
                     5 Negara Mitra Teratas
@@ -300,7 +300,7 @@ export function DashboardPage() {
 
           <Card className="p-5">
             <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
-              <Activity className="h-5 w-5 text-[#1E3A5F]" aria-hidden="true" />
+              <Activity className="h-5 w-5 text-[#0F42C0]" aria-hidden="true" />
               <div>
                 <h2 className="font-heading text-base font-bold text-slate-900">
                   Log Aktivitas Terbaru (Tersamar UU PDP)

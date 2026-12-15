@@ -131,7 +131,7 @@ export function PublicTrackerCard({ variant = 'glass' }: PublicTrackerCardProps)
     <Wrapper className="p-5 sm:p-6">
       <div className="space-y-4">
         <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#1E3A5F] text-white">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#0F42C0] text-white shadow-sm shadow-[#1F06AC]/20">
             <FileSearch className="h-5 w-5" aria-hidden="true" />
           </span>
           <div>

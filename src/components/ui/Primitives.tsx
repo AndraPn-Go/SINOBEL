@@ -32,13 +32,13 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    'bg-[#1E3A5F] text-white border border-transparent hover:bg-[#152A45] active:bg-[#0F172A]',
+    'bg-[#0F42C0] text-white border border-transparent shadow-sm shadow-[#1F06AC]/20 hover:bg-[#1F06AC] active:bg-[#120B59]',
   secondary:
-    'bg-slate-200 text-slate-900 border border-transparent hover:bg-slate-300 active:bg-slate-400',
+    'bg-[#EEF3FD] text-[#1F06AC] border border-[#5882E8]/40 hover:bg-[#5882E8]/25 active:bg-[#5882E8]/35',
   outline:
-    'bg-white text-slate-900 border border-slate-300 hover:bg-slate-100 active:bg-slate-200',
+    'bg-white text-slate-900 border border-slate-300 hover:border-[#5882E8] hover:bg-[#EEF3FD]/60 active:bg-[#EEF3FD]',
   ghost:
-    'bg-transparent text-slate-800 border border-transparent hover:bg-slate-100 active:bg-slate-200',
+    'bg-transparent text-slate-800 border border-transparent hover:bg-[#EEF3FD] hover:text-[#1F06AC] active:bg-[#5882E8]/20',
   danger:
     'bg-[#991B1B] text-white border border-transparent hover:bg-[#7F1D1D] active:bg-[#450A0A]',
 };
@@ -101,8 +101,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           ref={ref}
           id={inputId}
           aria-invalid={error ? 'true' : undefined}
-          className={`block w-full min-h-[44px] rounded-lg border bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-500 transition-colors focus:border-[#1E3A5F] ${
-            error ? 'border-red-700 bg-red-50/30' : 'border-slate-300'
+          className={`block w-full min-h-[44px] rounded-lg border bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-500 transition-colors focus:border-[#0F42C0] ${
+            error ? 'border-red-700 bg-red-50/30' : 'border-slate-300 hover:border-[#5882E8]'
           } ${className}`}
           {...rest}
         />
@@ -139,8 +139,8 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
           ref={ref}
           id={selectId}
           aria-invalid={error ? 'true' : undefined}
-          className={`block w-full min-h-[44px] rounded-lg border bg-white px-3.5 py-2 text-sm text-slate-900 transition-colors focus:border-[#1E3A5F] ${
-            error ? 'border-red-700' : 'border-slate-300'
+          className={`block w-full min-h-[44px] rounded-lg border bg-white px-3.5 py-2 text-sm text-slate-900 transition-colors focus:border-[#0F42C0] ${
+            error ? 'border-red-700' : 'border-slate-300 hover:border-[#5882E8]'
           } ${className}`}
           {...rest}
         >
@@ -178,8 +178,8 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
           ref={ref}
           id={textareaId}
           aria-invalid={error ? 'true' : undefined}
-          className={`block w-full min-h-[96px] rounded-lg border bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 transition-colors focus:border-[#1E3A5F] ${
-            error ? 'border-red-700' : 'border-slate-300'
+          className={`block w-full min-h-[96px] rounded-lg border bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 transition-colors focus:border-[#0F42C0] ${
+            error ? 'border-red-700' : 'border-slate-300 hover:border-[#5882E8]'
           } ${className}`}
           {...rest}
         />
@@ -198,12 +198,12 @@ export type BadgeTone = 'neutral' | 'navy' | 'gold' | 'success' | 'warning' | 'd
 
 const BADGE_TONES: Record<BadgeTone, string> = {
   neutral: 'bg-slate-100 text-slate-800 border-slate-300',
-  navy: 'bg-[#1E3A5F] text-white border-[#1E3A5F]',
-  gold: 'bg-amber-100 text-amber-900 border-amber-300',
+  navy: 'bg-[#0F42C0] text-white border-[#0F42C0]',
+  gold: 'bg-[#E3EF4F] text-[#0F172A] border-[#C9D632]',
   success: 'bg-emerald-100 text-emerald-900 border-emerald-300',
   warning: 'bg-amber-100 text-amber-900 border-amber-300',
   danger: 'bg-red-100 text-red-900 border-red-300',
-  info: 'bg-blue-100 text-blue-900 border-blue-300',
+  info: 'bg-[#EEF3FD] text-[#1F06AC] border-[#5882E8]/45',
 };
 
 export function Badge({
@@ -265,7 +265,7 @@ export function Card({
 }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={`rounded-xl border border-slate-200 bg-white text-slate-900 shadow-sm ${className}`}
+      className={`rounded-xl border border-slate-200/90 bg-white text-slate-900 shadow-[0_8px_24px_-12px_rgba(31,6,172,0.12)] ${className}`}
       {...rest}
     >
       {children}
@@ -288,7 +288,7 @@ export function GlassCard({
 export type AlertVariant = 'info' | 'success' | 'warning' | 'error';
 
 const ALERT_STYLES: Record<AlertVariant, string> = {
-  info: 'border-blue-300 bg-blue-50 text-blue-950',
+  info: 'border-[#5882E8]/55 bg-[#EEF3FD] text-[#120B59]',
   success: 'border-emerald-300 bg-emerald-50 text-emerald-950',
   warning: 'border-amber-300 bg-amber-50 text-amber-950',
   error: 'border-red-300 bg-red-50 text-red-950',

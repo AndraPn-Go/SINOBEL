@@ -250,7 +250,7 @@ export function NegaraMitraPage() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <Globe2 className="h-5 w-5 text-[#1E3A5F]" aria-hidden="true" />
+              <Globe2 className="h-5 w-5 text-[#0F42C0]" aria-hidden="true" />
               <h1 className="font-heading text-2xl font-bold text-slate-900">
                 Direktori Negara Mitra & Lembaga Donor
               </h1>
@@ -323,7 +323,7 @@ export function NegaraMitraPage() {
                     type="checkbox"
                     checked={activeOnly}
                     onChange={(e) => setActiveOnly(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-400 text-[#1E3A5F]"
+                    className="h-4 w-4 rounded border-slate-400 text-[#0F42C0]"
                   />
                   <span>Hanya aktif</span>
                 </label>
@@ -395,7 +395,7 @@ export function NegaraMitraPage() {
                     {filteredItems.map((item) => (
                       <tr key={item.id} className="align-top hover:bg-slate-50">
                         <td className="px-4 py-3.5">
-                          <p className="font-mono text-xs font-bold text-[#1E3A5F]">
+                          <p className="font-mono text-xs font-bold text-[#0F42C0]">
                             {item.kode_negara}
                           </p>
                           <p className="mt-0.5 font-semibold text-slate-900">{item.nama_negara}</p>
@@ -457,7 +457,7 @@ export function NegaraMitraPage() {
             <Card className="p-5 lg:sticky lg:top-24">
               <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
                 <div className="flex items-center gap-2">
-                  <Plus className="h-4 w-4 text-[#1E3A5F]" aria-hidden="true" />
+                  <Plus className="h-4 w-4 text-[#0F42C0]" aria-hidden="true" />
                   <h2 className="font-heading text-base font-bold text-slate-900">
                     {editingId
                       ? `Sunting Negara Mitra: ${form.kode_negara || 'Terpilih'}`
@@ -560,7 +560,7 @@ export function NegaraMitraPage() {
                     type="checkbox"
                     checked={form.is_active}
                     onChange={(e) => setForm((prev) => ({ ...prev, is_active: e.target.checked }))}
-                    className="h-4 w-4 rounded border-slate-400 text-[#1E3A5F]"
+                    className="h-4 w-4 rounded border-slate-400 text-[#0F42C0]"
                   />
                   <span>Negara mitra aktif pada formulir nominasi</span>
                 </label>
@@ -584,7 +584,7 @@ export function NegaraMitraPage() {
           ) : (
             <Card className="p-5 lg:sticky lg:top-24">
               <div className="flex items-start gap-3">
-                <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#1E3A5F]" aria-hidden="true" />
+                <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#0F42C0]" aria-hidden="true" />
                 <div className="space-y-2">
                   <h2 className="font-heading text-base font-bold text-slate-900">
                     Mode Baca Saja (Non-Administrator)

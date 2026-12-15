@@ -395,7 +395,7 @@ export function VerifikasiDisposisiModal({
                   onClick={() => setActiveTab(tab.id)}
                   className={`min-h-[44px] rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm ${
                     isSelected
-                      ? 'bg-[#1E3A5F] text-white'
+                      ? 'bg-[#0F42C0] text-white'
                       : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
                   }`}
                 >
@@ -476,7 +476,7 @@ export function VerifikasiDisposisiModal({
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs text-slate-700">
-                    <FileText className="h-4 w-4 text-[#1E3A5F]" aria-hidden="true" />
+                    <FileText className="h-4 w-4 text-[#0F42C0]" aria-hidden="true" />
                     <span className="font-semibold text-slate-900">{detail.pdf_original_name}</span>
                     <span>
                       ({formatBytes(detail.pdf_size_bytes)}, versi v{detail.pdf_version})
@@ -542,7 +542,7 @@ export function VerifikasiDisposisiModal({
 
               <div className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50 p-4">
                 <div className="flex items-center gap-2">
-                  <FileCheck2 className="h-4 w-4 text-[#1E3A5F]" aria-hidden="true" />
+                  <FileCheck2 className="h-4 w-4 text-[#0F42C0]" aria-hidden="true" />
                   <h3 className="text-sm font-bold text-slate-900">
                     Checklist 5 Syarat Administrasi Beasiswa Luar Negeri
                   </h3>
@@ -738,7 +738,7 @@ export function VerifikasiDisposisiModal({
                   className="space-y-4 rounded-lg border border-slate-200 bg-white p-4"
                 >
                   <div className="flex items-center gap-2">
-                    <Send className="h-4 w-4 text-[#1E3A5F]" aria-hidden="true" />
+                    <Send className="h-4 w-4 text-[#0F42C0]" aria-hidden="true" />
                     <h3 className="text-sm font-bold text-slate-900">
                       Penunjukan PIC & Disposisi Baru
                     </h3>

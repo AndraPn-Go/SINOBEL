@@ -354,7 +354,7 @@ export function ManajemenNominasiPage() {
           onClick={() => setActiveView('list')}
           className={`min-h-[44px] rounded-lg border px-4 py-2 text-sm font-semibold transition-colors ${
             activeView === 'list'
-              ? 'border-[#1E3A5F] bg-[#1E3A5F] text-white'
+              ? 'border-[#0F42C0] bg-[#0F42C0] text-white shadow-sm shadow-[#1F06AC]/20'
               : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
           }`}
         >
@@ -369,7 +369,7 @@ export function ManajemenNominasiPage() {
           onClick={() => setActiveView('agencies')}
           className={`min-h-[44px] rounded-lg border px-4 py-2 text-sm font-semibold transition-colors ${
             activeView === 'agencies'
-              ? 'border-[#1E3A5F] bg-[#1E3A5F] text-white'
+              ? 'border-[#0F42C0] bg-[#0F42C0] text-white shadow-sm shadow-[#1F06AC]/20'
               : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
           }`}
         >
@@ -380,7 +380,7 @@ export function ManajemenNominasiPage() {
       <Card className="p-4 sm:p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-            <Search className="h-4 w-4 text-[#1E3A5F]" aria-hidden="true" />
+            <Search className="h-4 w-4 text-[#0F42C0]" aria-hidden="true" />
             <span>Pencarian & Filter Multi-Parameter (MOV-2)</span>
           </div>
           {hasActiveFilters ? (

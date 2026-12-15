@@ -57,21 +57,21 @@ export function InternalLayout({ children }: { children: ReactNode }) {
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
     `flex min-h-[44px] items-center gap-3 rounded-lg border-l-4 px-3.5 py-2.5 text-sm font-medium transition-colors ${
       isActive
-        ? 'border-[#1E3A5F] bg-[#1E3A5F] text-white'
-        : 'border-transparent text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+        ? 'border-[#1F06AC] bg-[#0F42C0] text-white shadow-sm shadow-[#1F06AC]/15'
+        : 'border-transparent text-slate-700 hover:bg-[#EEF3FD] hover:text-[#1F06AC]'
     }`;
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-100 text-slate-900">
       <a
         href="#internal-main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-[#1E3A5F] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-[#0F42C0] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
       >
         Lewati ke konten kerja
       </a>
 
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
-        <div className="h-1 bg-[#1E3A5F]" aria-hidden="true" />
+      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md">
+        <div className="h-1 bg-gradient-to-r from-[#1F06AC] via-[#0F42C0] to-[#5882E8]" aria-hidden="true" />
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <button
@@ -90,7 +90,7 @@ export function InternalLayout({ children }: { children: ReactNode }) {
             </button>
 
             <div className="min-w-0">
-              <p className="font-heading truncate text-sm font-bold text-[#0F172A] sm:text-base">
+              <p className="font-heading truncate text-sm font-bold text-[#1F06AC] sm:text-base">
                 SINOBEL Workspace
               </p>
               <p className="truncate text-xs text-slate-600">

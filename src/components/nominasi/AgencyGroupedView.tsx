@@ -121,7 +121,7 @@ export function AgencyGroupedView({
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-start gap-2.5">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#1E3A5F] text-white">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0F42C0] text-white shadow-sm shadow-[#1F06AC]/20">
                     <Building2 className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <div className="min-w-0">
@@ -147,7 +147,7 @@ export function AgencyGroupedView({
                 </div>
                 <div>
                   <dt className="text-slate-600">Terverifikasi</dt>
-                  <dd className="font-mono font-semibold text-[#1E3A5F]">{agency.terverifikasi}</dd>
+                  <dd className="font-mono font-semibold text-[#0F42C0]">{agency.terverifikasi}</dd>
                 </div>
                 <div>
                   <dt className="text-slate-600">Disposisi</dt>

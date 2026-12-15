@@ -321,6 +321,15 @@ describe('Black Box 01: Beranda Publik, Pelacak 4 Tahap, Navigasi Kontekstual, T
     expect(screen.getByText(/001_init\.sql/i)).toBeInTheDocument();
     expect(screen.getByText(/Sehat \(Siap Operasi\)/i)).toBeInTheDocument();
 
+    const openStatusBtn = screen.getByRole('button', {
+      name: /Lihat Status Infrastruktur Offline/i,
+    });
+    fireEvent.click(openStatusBtn);
+    const backBtn = screen.getByRole('button', { name: /Kembali/i });
+    expect(backBtn).toHaveAttribute('tabindex', '0');
+    fireEvent.click(backBtn);
+    expect(openStatusBtn).toHaveAttribute('tabindex', '0');
+
     healthyView.unmount();
 
     // Verify 503 degraded HealthStatusDTO JSON is preserved and rendered
@@ -350,6 +359,8 @@ describe('Black Box 01: Beranda Publik, Pelacak 4 Tahap, Navigasi Kontekstual, T
         createElement(TentangPage),
       ),
     );
+
+    fireEvent.click(screen.getByRole('button', { name: /Lihat Status Infrastruktur Offline/i }));
 
     await waitFor(() => {
       expect(screen.getByText(/Perlu Perhatian/i)).toBeInTheDocument();

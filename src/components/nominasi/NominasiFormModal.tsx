@@ -592,7 +592,7 @@ export function NominasiFormModal({
               className="block w-full text-sm text-slate-800 file:mr-4 file:min-h-[40px] file:cursor-pointer file:rounded-lg file:border file:border-slate-300 file:bg-white file:px-3.5 file:py-1.5 file:text-xs file:font-semibold file:text-slate-900 hover:file:bg-slate-100"
             />
             {pdfFile ? (
-              <p className="text-xs font-medium text-[#1E3A5F]">
+              <p className="text-xs font-medium text-[#0F42C0]">
                 Dipilih: {pdfFile.name} ({formatBytes(pdfFile.size)})
               </p>
             ) : null}

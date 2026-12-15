@@ -1,19 +1,41 @@
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import type { RoleCode } from '@shared/types';
 import { InternalLayout } from '@/components/layout/InternalLayout';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { Alert, Card } from '@/components/ui/Primitives';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
-import { DashboardPage } from '@/pages/DashboardPage';
-import { InternalBerandaPage } from '@/pages/InternalBerandaPage';
-import { KategoriPage } from '@/pages/KategoriPage';
-import { LoginPage } from '@/pages/LoginPage';
-import { ManajemenNominasiPage } from '@/pages/ManajemenNominasiPage';
-import { NegaraMitraPage } from '@/pages/NegaraMitraPage';
 import { PublicBerandaPage } from '@/pages/PublicBerandaPage';
-import { TentangPage } from '@/pages/TentangPage';
-import { UsersAdminPage } from '@/pages/UsersAdminPage';
+
+function lazyNamed<T extends ComponentType<Record<string, never>>>(
+  loader: () => Promise<Record<string, T>>,
+  exportName: string,
+) {
+  return lazy(() => loader().then((mod) => ({ default: mod[exportName] })));
+}
+
+const TentangPage = lazyNamed(() => import('@/pages/TentangPage'), 'TentangPage');
+const LoginPage = lazyNamed(() => import('@/pages/LoginPage'), 'LoginPage');
+const InternalBerandaPage = lazyNamed(
+  () => import('@/pages/InternalBerandaPage'),
+  'InternalBerandaPage',
+);
+const DashboardPage = lazyNamed(() => import('@/pages/DashboardPage'), 'DashboardPage');
+const ManajemenNominasiPage = lazyNamed(
+  () => import('@/pages/ManajemenNominasiPage'),
+  'ManajemenNominasiPage',
+);
+const KategoriPage = lazyNamed(() => import('@/pages/KategoriPage'), 'KategoriPage');
+const NegaraMitraPage = lazyNamed(() => import('@/pages/NegaraMitraPage'), 'NegaraMitraPage');
+const UsersAdminPage = lazyNamed(() => import('@/pages/UsersAdminPage'), 'UsersAdminPage');
+
+function PageLoadFallback() {
+  return (
+    <div className="flex min-h-[40vh] items-center justify-center p-6 text-sm text-slate-600">
+      Memuat halaman...
+    </div>
+  );
+}
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -52,7 +74,7 @@ function RequireRole({
         <div className="mt-4">
           <Link
             to="/app"
-            className="inline-flex min-h-[44px] items-center rounded-lg bg-[#1E3A5F] px-4 py-2 text-sm font-semibold text-white hover:bg-[#152A45]"
+            className="inline-flex min-h-[44px] items-center rounded-lg bg-[#0F42C0] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1F06AC]"
           >
             Kembali ke Beranda Ruang Kerja
           </Link>
@@ -67,7 +89,8 @@ function RequireRole({
 export function AppRoutes() {
   return (
     <AuthProvider>
-      <Routes>
+      <Suspense fallback={<PageLoadFallback />}>
+        <Routes>
         <Route
           path="/"
           element={
@@ -87,7 +110,7 @@ export function AppRoutes() {
         <Route
           path="/masuk"
           element={
-            <PublicLayout>
+            <PublicLayout lockViewport>
               <LoginPage />
             </PublicLayout>
           }
@@ -168,7 +191,8 @@ export function AppRoutes() {
         />
 
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+        </Routes>
+      </Suspense>
     </AuthProvider>
   );
 }

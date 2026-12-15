@@ -188,7 +188,7 @@ export function UsersAdminPage() {
         <div className="mt-4">
           <Link
             to="/app"
-            className="inline-flex min-h-[44px] items-center rounded-lg bg-[#1E3A5F] px-4 py-2 text-sm font-semibold text-white hover:bg-[#152A45]"
+            className="inline-flex min-h-[44px] items-center rounded-lg bg-[#0F42C0] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1F06AC]"
           >
             Kembali ke Beranda Ruang Kerja
           </Link>
@@ -365,7 +365,7 @@ export function UsersAdminPage() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <Users className="h-5 w-5 text-[#1E3A5F]" aria-hidden="true" />
+              <Users className="h-5 w-5 text-[#0F42C0]" aria-hidden="true" />
               <h1 className="font-heading text-2xl font-bold text-slate-900">
                 Manajemen Pengguna Internal & Log Audit
               </h1>
@@ -411,7 +411,7 @@ export function UsersAdminPage() {
           onClick={() => setActiveTab('users')}
           className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
             activeTab === 'users'
-              ? 'bg-[#1E3A5F] text-white'
+              ? 'bg-[#0F42C0] text-white'
               : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
@@ -428,7 +428,7 @@ export function UsersAdminPage() {
           onClick={() => setActiveTab('audit')}
           className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
             activeTab === 'audit'
-              ? 'bg-[#1E3A5F] text-white'
+              ? 'bg-[#0F42C0] text-white'
               : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
@@ -522,7 +522,7 @@ export function UsersAdminPage() {
                                 </span>
                                 {isSelf ? <Badge tone="gold">Akun Anda</Badge> : null}
                               </div>
-                              <p className="mt-0.5 font-mono text-xs text-[#1E3A5F]">
+                              <p className="mt-0.5 font-mono text-xs text-[#0F42C0]">
                                 @{item.username}
                               </p>
                               <p className="mt-0.5 text-xs text-slate-600">{item.jabatan}</p>
@@ -602,7 +602,7 @@ export function UsersAdminPage() {
             <Card className="p-5 lg:sticky lg:top-24">
               <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
                 <div className="flex items-center gap-2">
-                  <UserPlus className="h-4 w-4 text-[#1E3A5F]" aria-hidden="true" />
+                  <UserPlus className="h-4 w-4 text-[#0F42C0]" aria-hidden="true" />
                   <h2 className="font-heading text-base font-bold text-slate-900">
                     {editingId
                       ? `Sunting Pengguna: ${form.username}`
@@ -708,7 +708,7 @@ export function UsersAdminPage() {
                     disabled={editingSelf}
                     checked={form.is_active}
                     onChange={(e) => setForm((prev) => ({ ...prev, is_active: e.target.checked }))}
-                    className="h-4 w-4 rounded border-slate-400 text-[#1E3A5F]"
+                    className="h-4 w-4 rounded border-slate-400 text-[#0F42C0]"
                   />
                   <span>Akun aktif (diizinkan masuk ke sistem)</span>
                 </label>
