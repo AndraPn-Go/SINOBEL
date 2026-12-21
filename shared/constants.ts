@@ -1,9 +1,12 @@
-export const ROLE_CODES = ['ADMIN', 'VERIFIKATOR', 'PIMPINAN'] as const;
+export const INTERNAL_ROLE_CODES = ['ADMIN', 'VERIFIKATOR', 'PIMPINAN'] as const;
+
+export const ROLE_CODES = ['ADMIN', 'VERIFIKATOR', 'PIMPINAN', 'PESERTA'] as const;
 
 export const ROLE_LABELS: Record<(typeof ROLE_CODES)[number], string> = {
   ADMIN: 'Administrator',
   VERIFIKATOR: 'Tim Verifikator / Staf Beasiswa',
   PIMPINAN: 'Pimpinan Biro KTLN',
+  PESERTA: 'Peserta / ASN Pengusul',
 };
 
 export const STATUS_ALUR = [
@@ -66,6 +69,7 @@ export const STANDARD_AGENCIES = [
 ] as const;
 
 export const MAX_PDF_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_AVATAR_BYTES = 2 * 1024 * 1024; // 2 MB
 
 export const ENDORSEMENT_MODE_SIMULATION = 'OFFLINE_SIMULATION' as const;
 export const ENDORSEMENT_SIMULATION_LABEL =

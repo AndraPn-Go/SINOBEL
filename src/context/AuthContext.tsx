@@ -10,10 +10,17 @@ import {
 import type { AuthUserDTO } from '@shared/types';
 import { ApiError, apiFetch } from '@/lib/api';
 
+export interface RegisterPesertaPayload {
+  email: string;
+  password: string;
+}
+
 interface AuthContextValue {
   user: AuthUserDTO | null;
   loading: boolean;
   login: (username: string, password: string) => Promise<AuthUserDTO>;
+  loginPeserta: (email: string, password: string) => Promise<AuthUserDTO>;
+  registerPeserta: (payload: RegisterPesertaPayload) => Promise<AuthUserDTO>;
   logout: () => Promise<void>;
   refreshMe: () => Promise<AuthUserDTO | null>;
 }
@@ -71,6 +78,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return loggedInUser;
   }, []);
 
+  const loginPeserta = useCallback(async (email: string, password: string) => {
+    const loggedInUser = await apiFetch<AuthUserDTO>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    setUser(loggedInUser);
+    return loggedInUser;
+  }, []);
+
+  const registerPeserta = useCallback(async (payload: RegisterPesertaPayload) => {
+    const createdUser = await apiFetch<AuthUserDTO>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    setUser(createdUser);
+    return createdUser;
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await apiFetch<{ ok: boolean }>('/api/auth/logout', { method: 'POST' });
@@ -86,10 +111,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       loading,
       login,
+      loginPeserta,
+      registerPeserta,
       logout,
       refreshMe,
     }),
-    [user, loading, login, logout, refreshMe],
+    [user, loading, login, loginPeserta, registerPeserta, logout, refreshMe],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

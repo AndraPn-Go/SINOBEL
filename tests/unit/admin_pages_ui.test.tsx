@@ -182,7 +182,7 @@ describe('Task 10: Admin Master & User Management Pages UI', () => {
     expect(screen.queryByText(/Mode Baca Saja/i)).not.toBeInTheDocument();
     adminView.unmount();
 
-    // 2) VERIFIKATOR sees read-only notice and NO Admin form
+    // 2) VERIFIKATOR does NOT see read-only side card or Admin form, and table expands to full width
     vi.stubGlobal('fetch', setupFetch(MOCK_VERIFIKATOR));
     const verifView = renderWithAuth(createElement(KategoriPage));
 
@@ -190,13 +190,13 @@ describe('Task 10: Admin Master & User Management Pages UI', () => {
       expect(screen.getByText('KAT-01')).toBeInTheDocument();
     });
 
-    expect(screen.getByText(/Mode Baca Saja/i)).toBeInTheDocument();
-    expect(screen.getByText(/dibatasi khusus untuk peran ADMIN/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Mode Baca Saja/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Tambah Kategori Baru/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Simpan Kategori/i })).not.toBeInTheDocument();
+    expect(screen.getByText('KAT-01').closest('.lg\\:col-span-12')).not.toBeNull();
     verifView.unmount();
 
-    // 3) PIMPINAN sees read-only notice and NO Admin form
+    // 3) PIMPINAN does NOT see read-only side card or Admin form, and table expands to full width
     vi.stubGlobal('fetch', setupFetch(MOCK_PIMPINAN));
     renderWithAuth(createElement(KategoriPage));
 
@@ -204,8 +204,9 @@ describe('Task 10: Admin Master & User Management Pages UI', () => {
       expect(screen.getByText('KAT-01')).toBeInTheDocument();
     });
 
-    expect(screen.getByText(/Mode Baca Saja/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Mode Baca Saja/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Simpan Kategori/i })).not.toBeInTheDocument();
+    expect(screen.getByText('KAT-01').closest('.lg\\:col-span-12')).not.toBeNull();
   });
 
   it('(b) NegaraMitraPage shows Admin form only for ADMIN, supports skema/activeOnly filters, and shows read-only notice for VERIFIKATOR/PIMPINAN', async () => {
@@ -244,7 +245,7 @@ describe('Task 10: Admin Master & User Management Pages UI', () => {
     });
     adminView.unmount();
 
-    // 2) VERIFIKATOR sees read-only notice and NO Admin form
+    // 2) VERIFIKATOR does NOT see read-only side card or Admin form, and table expands to full width
     vi.stubGlobal('fetch', setupFetch(MOCK_VERIFIKATOR));
     const verifView = renderWithAuth(createElement(NegaraMitraPage));
 
@@ -252,12 +253,13 @@ describe('Task 10: Admin Master & User Management Pages UI', () => {
       expect(screen.getByText('Jepang')).toBeInTheDocument();
     });
 
-    expect(screen.getByText(/Mode Baca Saja/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Mode Baca Saja/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Tambah Negara Mitra/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Simpan Negara Mitra/i })).not.toBeInTheDocument();
+    expect(screen.getByText('Jepang').closest('.lg\\:col-span-12')).not.toBeNull();
     verifView.unmount();
 
-    // 3) PIMPINAN sees read-only notice and NO Admin form
+    // 3) PIMPINAN does NOT see read-only side card or Admin form, and table expands to full width
     vi.stubGlobal('fetch', setupFetch(MOCK_PIMPINAN));
     renderWithAuth(createElement(NegaraMitraPage));
 
@@ -265,8 +267,9 @@ describe('Task 10: Admin Master & User Management Pages UI', () => {
       expect(screen.getByText('Jepang')).toBeInTheDocument();
     });
 
-    expect(screen.getByText(/Mode Baca Saja/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Mode Baca Saja/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Simpan Negara Mitra/i })).not.toBeInTheDocument();
+    expect(screen.getByText('Jepang').closest('.lg\\:col-span-12')).not.toBeNull();
   });
 
   it('(c) UsersAdminPage restricts non-ADMIN, enforces 18-digit NIP validation, disables self-deactivation, and loads audit logs', async () => {

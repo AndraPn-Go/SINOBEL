@@ -3,6 +3,7 @@ import {
   BookOpen,
   FileSpreadsheet,
   Globe,
+  GraduationCap,
   Home,
   Info,
   LogOut,
@@ -14,6 +15,7 @@ import {
 import { useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { ROLE_LABELS } from '@shared/constants';
+import { NotificationBell } from '@/components/NotificationBell';
 import { Badge, Button } from '@/components/ui/Primitives';
 import { useAuth } from '@/context/AuthContext';
 
@@ -23,6 +25,7 @@ interface NavItem {
   end?: boolean;
   icon: LucideIcon;
   adminOnly?: boolean;
+  roles?: ReadonlyArray<'ADMIN' | 'VERIFIKATOR' | 'PIMPINAN'>;
 }
 
 const INTERNAL_NAV_ITEMS: NavItem[] = [
@@ -31,6 +34,12 @@ const INTERNAL_NAV_ITEMS: NavItem[] = [
   { to: '/app/nominasi', label: 'Manajemen Nominasi', icon: FileSpreadsheet },
   { to: '/app/kategori', label: 'Kategori', icon: BookOpen },
   { to: '/app/negara-mitra', label: 'Negara Mitra', icon: Globe },
+  {
+    to: '/app/alumni',
+    label: 'Database Alumni',
+    icon: GraduationCap,
+    roles: ['ADMIN', 'VERIFIKATOR'],
+  },
   { to: '/app/tentang', label: 'Tentang', icon: Info },
   { to: '/app/pengguna', label: 'Manajemen Pengguna', icon: Users, adminOnly: true },
 ];
@@ -44,14 +53,18 @@ export function InternalLayout({ children }: { children: ReactNode }) {
     return null;
   }
 
-  const visibleNavItems = INTERNAL_NAV_ITEMS.filter(
-    (item) => !item.adminOnly || user.role === 'ADMIN',
-  );
+  const visibleNavItems = INTERNAL_NAV_ITEMS.filter((item) => {
+    if (item.adminOnly && user.role !== 'ADMIN') return false;
+    if (item.roles && !item.roles.includes(user.role as 'ADMIN' | 'VERIFIKATOR' | 'PIMPINAN')) {
+      return false;
+    }
+    return true;
+  });
 
   const handleLogout = async () => {
     await logout();
     setMobileMenuOpen(false);
-    navigate('/masuk');
+    navigate('/akses-ktln');
   };
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
@@ -109,6 +122,7 @@ export function InternalLayout({ children }: { children: ReactNode }) {
             <Badge tone="navy" title={ROLE_LABELS[user.role]} className="hidden sm:inline-flex">
               {user.role}
             </Badge>
+            <NotificationBell />
             <Button variant="outline" size="md" onClick={handleLogout} className="px-3 sm:px-4">
               <LogOut className="h-4 w-4" aria-hidden="true" />
               <span>Keluar</span>

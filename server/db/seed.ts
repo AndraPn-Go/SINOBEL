@@ -121,11 +121,101 @@ interface SeedNominasiSpec {
   created_by: string;
 }
 
+const ALUMNI_SEED = [
+  {
+    id: '55555555-5555-4555-8555-555555555501',
+    nama_lengkap: 'Dr. Raka Mahendra (Data Simulasi)',
+    instansi: STANDARD_AGENCIES[0],
+    kategori_id: KATEGORI_IDS.doktoralBilateral,
+    negara_mitra_id: NEGARA_IDS.deu,
+    kampus_lembaga: 'Technical University of Munich',
+    tahun_lulus: 2025,
+    ringkasan_capaian:
+      'Menyelesaikan riset tata kelola digital layanan publik dan kini mengoordinasikan transformasi SPBE.',
+  },
+  {
+    id: '55555555-5555-4555-8555-555555555502',
+    nama_lengkap: 'Nadia Kusumaningrum, M.PP. (Data Simulasi)',
+    instansi: STANDARD_AGENCIES[1],
+    kategori_id: KATEGORI_IDS.magisterBilateral,
+    negara_mitra_id: NEGARA_IDS.jpn,
+    kampus_lembaga: 'University of Tokyo',
+    tahun_lulus: 2024,
+    ringkasan_capaian:
+      'Fokus pada kebijakan pembiayaan iklim dan kemitraan ekonomi kawasan Asia Pasifik.',
+  },
+  {
+    id: '55555555-5555-4555-8555-555555555503',
+    nama_lengkap: 'Fajar Wibisono, M.Sc. (Data Simulasi)',
+    instansi: STANDARD_AGENCIES[6],
+    kategori_id: KATEGORI_IDS.multilateral,
+    negara_mitra_id: NEGARA_IDS.gbr,
+    kampus_lembaga: 'London School of Economics',
+    tahun_lulus: 2025,
+    ringkasan_capaian:
+      'Merumuskan kerangka evaluasi pembangunan daerah berbasis data melalui skema multilateral.',
+  },
+  {
+    id: '55555555-5555-4555-8555-555555555504',
+    nama_lengkap: 'Larasati Dewi (Data Simulasi)',
+    instansi: STANDARD_AGENCIES[10],
+    kategori_id: KATEGORI_IDS.kepemimpinan,
+    negara_mitra_id: NEGARA_IDS.kor,
+    kampus_lembaga: 'KOICA Fellowship Institute',
+    tahun_lulus: 2026,
+    ringkasan_capaian:
+      'Memperkuat program manajemen talenta aparatur dan kepemimpinan birokrasi adaptif.',
+  },
+] as const;
+
+export async function ensureAlumniSeeded(db: DbAdapter): Promise<number> {
+  const countRes = await db.query<{ cnt: number }>('SELECT COUNT(*)::int AS cnt FROM alumni');
+  if ((countRes.rows[0]?.cnt ?? 0) > 0) {
+    return 0;
+  }
+  const adminRes = await db.query<{ id: string }>(
+    `SELECT u.id
+     FROM users u
+     INNER JOIN roles r ON r.id = u.role_id
+     WHERE r.code = 'ADMIN'
+     ORDER BY u.created_at ASC
+     LIMIT 1`,
+  );
+  const createdBy = adminRes.rows[0]?.id ?? null;
+  if (!createdBy) {
+    return 0;
+  }
+  let inserted = 0;
+  for (const a of ALUMNI_SEED) {
+    const res = await db.query(
+      `INSERT INTO alumni (
+         id, nama_lengkap, instansi, kategori_id, negara_mitra_id,
+         kampus_lembaga, tahun_lulus, ringkasan_capaian, tampil_publik, created_by
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        a.id,
+        a.nama_lengkap,
+        a.instansi,
+        a.kategori_id,
+        a.negara_mitra_id,
+        a.kampus_lembaga,
+        a.tahun_lulus,
+        a.ringkasan_capaian,
+        createdBy,
+      ],
+    );
+    inserted += res.rowCount ?? 0;
+  }
+  return inserted;
+}
+
 export async function seedDatabase(db: DbAdapter, uploadDir: string): Promise<void> {
   fs.mkdirSync(uploadDir, { recursive: true });
 
   const existingUsers = await db.query<{ cnt: number }>('SELECT COUNT(*)::int AS cnt FROM users');
   if ((existingUsers.rows[0]?.cnt ?? 0) > 0) {
+    await ensureAlumniSeeded(db);
     return;
   }
 
@@ -148,6 +238,11 @@ export async function seedDatabase(db: DbAdapter, uploadDir: string): Promise<vo
           code: 'PIMPINAN',
           name: ROLE_LABELS.PIMPINAN,
           description: 'Menelaah berkas terverifikasi, menerbitkan disposisi PIC, serta mengesahkan atau menolak nominasi.',
+        },
+        {
+          code: 'PESERTA',
+          name: ROLE_LABELS.PESERTA,
+          description: 'Akun peserta ASN yang mendaftar dan masuk melalui portal peserta SINOBEL.',
         },
       ];
 
@@ -832,6 +927,27 @@ export async function seedDatabase(db: DbAdapter, uploadDir: string): Promise<vo
         );
       }
 
+      for (const a of ALUMNI_SEED) {
+        await tx.query(
+          `INSERT INTO alumni (
+             id, nama_lengkap, instansi, kategori_id, negara_mitra_id,
+             kampus_lembaga, tahun_lulus, ringkasan_capaian, tampil_publik, created_by
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9)
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            a.id,
+            a.nama_lengkap,
+            a.instansi,
+            a.kategori_id,
+            a.negara_mitra_id,
+            a.kampus_lembaga,
+            a.tahun_lulus,
+            a.ringkasan_capaian,
+            USER_IDS.admin,
+          ],
+        );
+      }
+
       await recordAuditLog(tx, {
         actorId: USER_IDS.admin,
         actorRole: 'ADMIN',
@@ -840,11 +956,12 @@ export async function seedDatabase(db: DbAdapter, uploadDir: string): Promise<vo
         entityId: 'seed-initial',
         summary: 'Inisialisasi data master dan 12 nominasi simulasi SINOBEL.',
         details: {
-          roles: 3,
+          roles: 4,
           users: 4,
           kategori: 6,
           negara_mitra: 8,
           nominasi: 12,
+          alumni: 4,
         },
       });
 

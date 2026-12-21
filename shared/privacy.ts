@@ -15,7 +15,10 @@ export function maskNipPublic(nip: string): string {
   return maskFirstFourteenDigits(nip);
 }
 
-export function maskNipOfficer(nip: string): string {
+export function maskNipOfficer(nip: string | null | undefined): string {
+  if (!nip || !nip.trim()) {
+    return '-';
+  }
   return maskFirstFourteenDigits(nip);
 }
 

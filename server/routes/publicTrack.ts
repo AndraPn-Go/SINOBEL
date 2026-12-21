@@ -2,7 +2,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { projectPublicStages } from '../../shared/fsm';
 import { maskNipPublic, normalizeNomorSurat, scrubSensitiveText } from '../../shared/privacy';
-import type { DisposisiStatus, PublicTrackDTO, StatusAlur } from '../../shared/types';
+import type {
+  DisposisiStatus,
+  PublicAlumniDTO,
+  PublicTrackDTO,
+  StatusAlur,
+} from '../../shared/types';
 import type { DbAdapter } from '../db/adapter';
 import { AppError, asyncHandler, createRateLimiter, recordQueryTimingHeader } from '../middleware/security';
 
@@ -41,6 +46,30 @@ function toIsoString(value: Date | string): string {
 export function createPublicTrackRouter(db: DbAdapter): Router {
   const router = Router();
   const publicTrackRateLimiter = createRateLimiter(15, 60_000);
+
+  router.get(
+    '/alumni',
+    asyncHandler(async (_req, res) => {
+      const result = await db.query<PublicAlumniDTO>(
+        `SELECT
+           a.id,
+           a.nama_lengkap,
+           a.instansi,
+           k.nama_program AS kategori_nama,
+           nm.nama_negara AS negara_nama,
+           a.kampus_lembaga,
+           a.tahun_lulus,
+           a.ringkasan_capaian
+         FROM alumni a
+         LEFT JOIN kategori k ON k.id = a.kategori_id
+         LEFT JOIN negara_mitra nm ON nm.id = a.negara_mitra_id
+         WHERE a.tampil_publik = TRUE
+         ORDER BY a.tahun_lulus DESC, a.nama_lengkap ASC
+         LIMIT 6`,
+      );
+      res.status(200).json({ items: result.rows });
+    }),
+  );
 
   router.post(
     '/track',

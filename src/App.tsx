@@ -2,6 +2,7 @@ import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import type { RoleCode } from '@shared/types';
 import { InternalLayout } from '@/components/layout/InternalLayout';
+import { PesertaLayout } from '@/components/layout/PesertaLayout';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { Alert, Card } from '@/components/ui/Primitives';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
@@ -16,6 +17,27 @@ function lazyNamed<T extends ComponentType<Record<string, never>>>(
 
 const TentangPage = lazyNamed(() => import('@/pages/TentangPage'), 'TentangPage');
 const LoginPage = lazyNamed(() => import('@/pages/LoginPage'), 'LoginPage');
+const PesertaAuthPage = lazyNamed(() => import('@/pages/PesertaAuthPage'), 'PesertaAuthPage');
+const PesertaDashboardPage = lazyNamed(
+  () => import('@/pages/PesertaDashboardPage'),
+  'PesertaDashboardPage',
+);
+const PesertaOpsiBeasiswaPage = lazyNamed(
+  () => import('@/pages/PesertaOpsiBeasiswaPage'),
+  'PesertaOpsiBeasiswaPage',
+);
+const PesertaTrackingPage = lazyNamed(
+  () => import('@/pages/PesertaTrackingPage'),
+  'PesertaTrackingPage',
+);
+const PesertaNotifikasiPage = lazyNamed(
+  () => import('@/pages/PesertaNotifikasiPage'),
+  'PesertaNotifikasiPage',
+);
+const PesertaPengaturanPage = lazyNamed(
+  () => import('@/pages/PesertaPengaturanPage'),
+  'PesertaPengaturanPage',
+);
 const InternalBerandaPage = lazyNamed(
   () => import('@/pages/InternalBerandaPage'),
   'InternalBerandaPage',
@@ -27,6 +49,7 @@ const ManajemenNominasiPage = lazyNamed(
 );
 const KategoriPage = lazyNamed(() => import('@/pages/KategoriPage'), 'KategoriPage');
 const NegaraMitraPage = lazyNamed(() => import('@/pages/NegaraMitraPage'), 'NegaraMitraPage');
+const AlumniPage = lazyNamed(() => import('@/pages/AlumniPage'), 'AlumniPage');
 const UsersAdminPage = lazyNamed(() => import('@/pages/UsersAdminPage'), 'UsersAdminPage');
 
 function PageLoadFallback() {
@@ -50,7 +73,34 @@ function RequireAuth({ children }: { children: ReactNode }) {
   }
 
   if (!user) {
-    return <Navigate to="/masuk" state={{ from: location }} replace />;
+    return <Navigate to="/akses-ktln" state={{ from: location }} replace />;
+  }
+
+  if (user.role === 'PESERTA') {
+    return <Navigate to="/peserta/dashboard" replace />;
+  }
+
+  return <>{children}</>;
+}
+
+function RequirePeserta({ children }: { children: ReactNode }) {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-100 p-6 text-sm text-slate-700">
+        Memeriksa sesi peserta...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/peserta/masuk" state={{ from: location }} replace />;
+  }
+
+  if (user.role !== 'PESERTA') {
+    return <Navigate to="/app" replace />;
   }
 
   return <>{children}</>;
@@ -108,11 +158,77 @@ export function AppRoutes() {
           }
         />
         <Route
-          path="/masuk"
+          path="/akses-ktln"
           element={
             <PublicLayout lockViewport>
               <LoginPage />
             </PublicLayout>
+          }
+        />
+        <Route
+          path="/peserta/masuk"
+          element={
+            <PublicLayout hideFooter>
+              <PesertaAuthPage />
+            </PublicLayout>
+          }
+        />
+        <Route
+          path="/peserta"
+          element={
+            <RequirePeserta>
+              <Navigate to="/peserta/dashboard" replace />
+            </RequirePeserta>
+          }
+        />
+        <Route
+          path="/peserta/dashboard"
+          element={
+            <RequirePeserta>
+              <PesertaLayout>
+                <PesertaDashboardPage />
+              </PesertaLayout>
+            </RequirePeserta>
+          }
+        />
+        <Route
+          path="/peserta/opsi-beasiswa"
+          element={
+            <RequirePeserta>
+              <PesertaLayout>
+                <PesertaOpsiBeasiswaPage />
+              </PesertaLayout>
+            </RequirePeserta>
+          }
+        />
+        <Route
+          path="/peserta/tracking"
+          element={
+            <RequirePeserta>
+              <PesertaLayout>
+                <PesertaTrackingPage />
+              </PesertaLayout>
+            </RequirePeserta>
+          }
+        />
+        <Route
+          path="/peserta/notifikasi"
+          element={
+            <RequirePeserta>
+              <PesertaLayout>
+                <PesertaNotifikasiPage />
+              </PesertaLayout>
+            </RequirePeserta>
+          }
+        />
+        <Route
+          path="/peserta/pengaturan"
+          element={
+            <RequirePeserta>
+              <PesertaLayout>
+                <PesertaPengaturanPage />
+              </PesertaLayout>
+            </RequirePeserta>
           }
         />
 
@@ -163,6 +279,18 @@ export function AppRoutes() {
             <RequireAuth>
               <InternalLayout>
                 <NegaraMitraPage />
+              </InternalLayout>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/app/alumni"
+          element={
+            <RequireAuth>
+              <InternalLayout>
+                <RequireRole allowed={['ADMIN', 'VERIFIKATOR']}>
+                  <AlumniPage />
+                </RequireRole>
               </InternalLayout>
             </RequireAuth>
           }

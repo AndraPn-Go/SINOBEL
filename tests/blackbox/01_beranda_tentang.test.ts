@@ -134,6 +134,8 @@ describe('Black Box 01: Beranda Publik, Pelacak 4 Tahap, Navigasi Kontekstual, T
 
     // Must not expose a participant <select> dropdown (UU PDP compliance)
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    // Public hero must not expose login CTA buttons
+    expect(screen.queryByRole('link', { name: /Masuk Petugas Biro KTLN/i })).not.toBeInTheDocument();
   });
 
   it('Case 2: PublicTrackerCard submits { nomor_surat, nip_last4 }, renders 4-stage progress, masked NIP, and Stage 04 OFFLINE_SIMULATION label, and handles 404/429 cleanly', async () => {
@@ -382,5 +384,245 @@ describe('Black Box 01: Beranda Publik, Pelacak 4 Tahap, Navigasi Kontekstual, T
     expect(mainTsx).toContain('@fontsource/public-sans');
     expect(mainTsx).toContain('@fontsource/plus-jakarta-sans');
     expect(mainTsx).not.toMatch(/https?:\/\//i);
+  });
+
+  it('Case 6: Landing page places Masuk / Daftar only in navbar toward /peserta/masuk, hides /akses-ktln publicly, and isolates PESERTA to /peserta', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({ error: { code: 'UNAUTHORIZED', message: 'Unauthorized', correlationId: 'c-pub' } }, 401),
+      ),
+    );
+
+    const masukRedirectView = render(
+      createElement(
+        MemoryRouter,
+        {
+          initialEntries: ['/masuk'],
+          future: { v7_startTransition: true, v7_relativeSplatPath: true },
+        },
+        createElement(AppRoutes),
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /NOMINASI DAN VERIFIKASI/i })).toBeInTheDocument();
+    });
+
+    // Only one visible Masuk / Daftar link on desktop landing view, inside navbar, pointing to /peserta/masuk
+    const masukDaftarLinks = screen.getAllByRole('link', { name: /Masuk \/ Daftar/i });
+    expect(masukDaftarLinks).toHaveLength(1);
+    expect(masukDaftarLinks[0]).toHaveAttribute('href', '/peserta/masuk');
+    expect(masukDaftarLinks[0].closest('header')).not.toBeNull();
+    expect(masukDaftarLinks[0].closest('footer')).toBeNull();
+    expect(screen.queryByRole('link', { name: /Masuk Petugas Biro KTLN/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Masuk Ruang Kerja Internal/i)).not.toBeInTheDocument();
+    masukRedirectView.unmount();
+
+    const secretLoginView = render(
+      createElement(
+        MemoryRouter,
+        {
+          initialEntries: ['/akses-ktln'],
+          future: { v7_startTransition: true, v7_relativeSplatPath: true },
+        },
+        createElement(AppRoutes),
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Masuk Ruang Kerja Internal/i })).toBeInTheDocument();
+    });
+    secretLoginView.unmount();
+
+    const pesertaAuthView = render(
+      createElement(
+        MemoryRouter,
+        {
+          initialEntries: ['/peserta/masuk'],
+          future: { v7_startTransition: true, v7_relativeSplatPath: true },
+        },
+        createElement(AppRoutes),
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Portal Akun Peserta/i })).toBeInTheDocument();
+    });
+    // Tab Masuk: Email + Kata Sandi only
+    expect(screen.getByLabelText(/^Email$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Kata Sandi/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Nama Lengkap/i)).not.toBeInTheDocument();
+
+    // Tab Daftar Akun: Email + Kata Sandi only
+    fireEvent.click(screen.getByRole('tab', { name: /Daftar Akun/i }));
+    expect(screen.getByLabelText(/^Email$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Kata Sandi/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Nama Lengkap/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/NIP/i)).not.toBeInTheDocument();
+    pesertaAuthView.unmount();
+
+    // Authenticated PESERTA attempting to access /app is isolated to blank Page Peserta (/peserta)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url === '/api/auth/me') {
+          return jsonResponse({
+            id: '00000000-0000-4000-8000-000000000099',
+            username: 'siti.aminah@kemenkeu.go.id',
+            email: 'siti.aminah@kemenkeu.go.id',
+            role: 'PESERTA',
+            role_name: 'Peserta / ASN Pengusul',
+            full_name: 'siti.aminah',
+            nip_petugas_masked: '-',
+            jabatan: 'Peserta',
+            is_active: true,
+          });
+        }
+        return jsonResponse({ error: { code: 'UNAUTHORIZED', message: 'Unauthorized', correlationId: 'c-p' } }, 401);
+      }),
+    );
+
+    render(
+      createElement(
+        MemoryRouter,
+        {
+          initialEntries: ['/app'],
+          future: { v7_startTransition: true, v7_relativeSplatPath: true },
+        },
+        createElement(AppRoutes),
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getAllByText(/Portal Peserta/i).length).toBeGreaterThan(0);
+    });
+    expect(screen.getByText(/siti\.aminah@kemenkeu\.go\.id/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Keluar/i })).toBeInTheDocument();
+
+    const dashboardLink = screen.getByRole('link', { name: /^Dashboard$/i });
+    expect(dashboardLink).toHaveAttribute('href', '/peserta/dashboard');
+    expect(dashboardLink).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: /^Opsi Beasiswa$/i })).toHaveAttribute(
+      'href',
+      '/peserta/opsi-beasiswa',
+    );
+    expect(screen.getByRole('link', { name: /^Tracking Pemberkasan$/i })).toHaveAttribute(
+      'href',
+      '/peserta/tracking',
+    );
+    expect(screen.getByRole('link', { name: /^Notifikasi$/i })).toHaveAttribute(
+      'href',
+      '/peserta/notifikasi',
+    );
+    expect(screen.getByRole('link', { name: /^Pengaturan$/i })).toHaveAttribute(
+      'href',
+      '/peserta/pengaturan',
+    );
+  });
+
+  it('Case 7: /peserta/pengaturan renders photo controls, exact 5 profile fields, and password change form, and persists updates', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/me') {
+        return jsonResponse({
+          id: '00000000-0000-4000-8000-000000000099',
+          username: 'siti.aminah@kemenkeu.go.id',
+          email: 'siti.aminah@kemenkeu.go.id',
+          role: 'PESERTA',
+          role_name: 'Peserta / ASN Pengusul',
+          full_name: 'siti.aminah',
+          nip_petugas_masked: '-',
+          jabatan: 'Peserta',
+          has_avatar: false,
+          avatar_url: null,
+          is_active: true,
+        });
+      }
+      if (url === '/api/peserta/profile' && (!init?.method || init.method === 'GET')) {
+        return jsonResponse({
+          id: '00000000-0000-4000-8000-000000000099',
+          email: 'siti.aminah@kemenkeu.go.id',
+          full_name: 'siti.aminah',
+          nip_petugas: null,
+          nip_petugas_masked: '-',
+          no_wa: null,
+          instansi: '',
+          has_avatar: false,
+          avatar_url: null,
+          updated_at: '2026-12-18T08:00:00.000Z',
+        });
+      }
+      if (url === '/api/peserta/profile' && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>;
+        return jsonResponse({
+          id: '00000000-0000-4000-8000-000000000099',
+          email: 'siti.aminah@kemenkeu.go.id',
+          full_name: body.full_name,
+          nip_petugas: body.nip_petugas,
+          nip_petugas_masked: '**************2005',
+          no_wa: body.no_wa,
+          instansi: body.instansi,
+          has_avatar: false,
+          avatar_url: null,
+          updated_at: '2026-12-18T08:05:00.000Z',
+        });
+      }
+      return jsonResponse({ error: { code: 'UNAUTHORIZED', message: 'Unauthorized', correlationId: 'c-set' } }, 401);
+    });
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      createElement(
+        MemoryRouter,
+        {
+          initialEntries: ['/peserta/pengaturan'],
+          future: { v7_startTransition: true, v7_relativeSplatPath: true },
+        },
+        createElement(AppRoutes),
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Profil & Pengaturan Peserta/i })).toBeInTheDocument();
+    });
+
+    expect(screen.getByRole('button', { name: /Unggah Foto/i })).toBeInTheDocument();
+    const emailInput = screen.getByLabelText(/^Email Akun$/i);
+    expect(emailInput).toBeDisabled();
+    expect(emailInput).toHaveValue('siti.aminah@kemenkeu.go.id');
+
+    const fullNameInput = screen.getByLabelText(/Nama Lengkap/i);
+    const nipInput = screen.getByLabelText(/NIP \(18 Digit Angka\)/i);
+    const waInput = screen.getByLabelText(/Nomor WhatsApp/i);
+    const instansiInput = screen.getByLabelText(/Asal Instansi/i);
+
+    fireEvent.change(fullNameInput, { target: { value: 'Siti Aminah, S.IP.' } });
+    fireEvent.change(nipInput, { target: { value: '199501012022012005' } });
+    fireEvent.change(waInput, { target: { value: '081234567890' } });
+    fireEvent.change(instansiInput, { target: { value: 'Kementerian Keuangan' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Simpan Profil/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Data profil peserta berhasil disimpan\./i)).toBeInTheDocument();
+    });
+
+    const putCall = fetchMock.mock.calls.find(
+      ([u, opts]) => u === '/api/peserta/profile' && (opts as RequestInit | undefined)?.method === 'PUT',
+    );
+    expect(putCall).toBeDefined();
+    expect(JSON.parse(String((putCall![1] as RequestInit).body))).toEqual({
+      full_name: 'Siti Aminah, S.IP.',
+      nip_petugas: '199501012022012005',
+      no_wa: '081234567890',
+      instansi: 'Kementerian Keuangan',
+    });
+
+    expect(screen.getByLabelText(/Kata Sandi Saat Ini/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Kata Sandi Baru$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Ulangi Kata Sandi Baru/i)).toBeInTheDocument();
   });
 });

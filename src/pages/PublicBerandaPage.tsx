@@ -2,6 +2,7 @@ import { ArrowRight, BookOpen, Lock, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { ScholarshipCategoryType } from '@shared/types';
 import kemensetnegHero from '@/assets/kemensetneg-hero.jpg';
+import { PublicAlumniSection } from '@/components/PublicAlumniSection';
 import { PublicTrackerCard } from '@/components/PublicTrackerCard';
 import { ScholarshipRoadmap } from '@/components/ScholarshipRoadmap';
 import { WorkflowCardStack } from '@/components/WorkflowCardStack';
@@ -58,24 +59,22 @@ export function PublicBerandaPage() {
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               {user ? (
                 <Link
-                  to="/app"
+                  to={user.role === 'PESERTA' ? '/peserta/dashboard' : '/app'}
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#E3EF4F] px-6 py-2.5 text-sm font-semibold text-[#0F172A] shadow-md shadow-[#120B59]/30 transition-colors hover:bg-[#D7E535]"
                 >
-                  <span>Buka Ruang Kerja Internal</span>
+                  <span>
+                    {user.role === 'PESERTA' ? 'Buka Dashboard Peserta' : 'Buka Ruang Kerja Internal'}
+                  </span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
-              ) : (
-                <Link
-                  to="/masuk"
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#E3EF4F] px-6 py-2.5 text-sm font-semibold text-[#0F172A] shadow-md shadow-[#120B59]/30 transition-colors hover:bg-[#D7E535]"
-                >
-                  <span>Masuk Petugas Biro KTLN</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-              )}
+              ) : null}
               <Link
                 to="/tentang"
-                className="inline-flex min-h-[44px] items-center rounded-full border border-[#5882E8]/60 bg-[#120B59]/55 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:border-[#E3EF4F]/70 hover:bg-[#1F06AC]/80"
+                className={`inline-flex min-h-[44px] items-center rounded-full px-6 py-2.5 text-sm font-semibold transition-colors ${
+                  user
+                    ? 'border border-[#5882E8]/60 bg-[#120B59]/55 text-white hover:border-[#E3EF4F]/70 hover:bg-[#1F06AC]/80'
+                    : 'bg-[#E3EF4F] text-[#0F172A] shadow-md shadow-[#120B59]/30 hover:bg-[#D7E535]'
+                }`}
               >
                 Tata Kelola & Alur Layanan
               </Link>
@@ -132,7 +131,9 @@ export function PublicBerandaPage() {
         </div>
       </section>
 
-      <section className="bg-slate-50 pb-14 pt-2">
+      <PublicAlumniSection />
+
+      <section className="bg-slate-50 pb-14 pt-8">
         <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col justify-between gap-5 rounded-2xl border border-[#5882E8]/35 bg-white p-6 shadow-[0_12px_30px_-14px_rgba(31,6,172,0.12)] sm:flex-row sm:items-center sm:px-8">
             <div className="flex items-start gap-3.5">

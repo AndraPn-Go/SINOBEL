@@ -1,21 +1,14 @@
-import { ArrowRight, ClipboardCheck, FileSpreadsheet, ShieldCheck, UserCheck } from 'lucide-react';
+import { ArrowRight, ClipboardCheck, FileSpreadsheet } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ROLE_LABELS } from '@shared/constants';
-import type { DashboardStatsDTO, NominasiDTO, RoleCode } from '@shared/types';
+import type { DashboardStatsDTO, InternalRoleCode, NominasiDTO } from '@shared/types';
 import { Alert, Badge, Card, GlassCard, StatusBadge } from '@/components/ui/Primitives';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, apiFetch } from '@/lib/api';
 
-interface NominasiListResponse {
-  items: NominasiDTO[];
-  total: number;
-  page: number;
-  limit: number;
-}
-
 const ROLE_WORKFLOW_SUMMARY: Record<
-  RoleCode,
+  InternalRoleCode,
   { heading: string; description: string; queueTitle: string; emptyQueueMessage: string }
 > = {
   VERIFIKATOR: {
@@ -59,54 +52,9 @@ export function InternalBerandaPage() {
 
     try {
       const dashboardPromise = apiFetch<DashboardStatsDTO>('/api/dashboard');
-
-      let queuePromise: Promise<NominasiDTO[]>;
-      if (user.role === 'VERIFIKATOR') {
-        queuePromise = Promise.all([
-          apiFetch<NominasiListResponse>('/api/nominasi?status_alur=TERDAFTAR&limit=5'),
-          apiFetch<NominasiListResponse>('/api/nominasi?status_alur=PERLU_REVISI&limit=5'),
-          apiFetch<NominasiListResponse>('/api/nominasi?disposisi_status=BARU&limit=5'),
-          apiFetch<NominasiListResponse>('/api/nominasi?disposisi_status=DIPROSES&limit=5'),
-        ]).then(([terdaftar, revisi, dispBaru, dispProses]) => {
-          const picAssigned = [
-            ...(dispBaru?.items ?? []),
-            ...(dispProses?.items ?? []),
-          ].filter((item) => item.pic_user_id === user.id);
-          const merged = [
-            ...(terdaftar?.items ?? []),
-            ...(revisi?.items ?? []),
-            ...picAssigned,
-          ];
-          const seen = new Set<string>();
-          return merged.filter((item) => {
-            if (seen.has(item.id)) return false;
-            seen.add(item.id);
-            return true;
-          });
-        });
-      } else if (user.role === 'PIMPINAN') {
-        queuePromise = Promise.all([
-          apiFetch<NominasiListResponse>('/api/nominasi?status_alur=TERVERIFIKASI&limit=5'),
-          apiFetch<NominasiListResponse>(
-            '/api/nominasi?status_alur=DISPOSISI_DIPROSES&disposisi_status=SELESAI&limit=10',
-          ),
-        ]).then(([terverifikasi, selesai]) => {
-          const readyEndorse = (selesai?.items ?? []).filter(
-            (item) => item.status_alur === 'DISPOSISI_DIPROSES',
-          );
-          const merged = [...readyEndorse, ...(terverifikasi?.items ?? [])];
-          const seen = new Set<string>();
-          return merged.filter((item) => {
-            if (seen.has(item.id)) return false;
-            seen.add(item.id);
-            return true;
-          });
-        });
-      } else {
-        queuePromise = apiFetch<NominasiListResponse>('/api/nominasi?limit=6').then(
-          (res) => res?.items ?? [],
-        );
-      }
+      const queuePromise = apiFetch<{ items: NominasiDTO[] }>('/api/nominasi/queue').then(
+        (res) => (Array.isArray(res?.items) ? res.items : []),
+      );
 
       const [dashboardData, queueData] = await Promise.all([dashboardPromise, queuePromise]);
       if (dashboardData && dashboardData.kpi && dashboardData.by_disposisi) {
@@ -130,7 +78,7 @@ export function InternalBerandaPage() {
     void loadWorkspaceData();
   }, [loadWorkspaceData]);
 
-  if (!user) {
+  if (!user || user.role === 'PESERTA') {
     return null;
   }
 
@@ -241,8 +189,7 @@ export function InternalBerandaPage() {
       ) : null}
 
       {!loading && !errorMessage ? (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <Card className="p-5 lg:col-span-8">
+        <Card className="p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
               <div className="flex items-center gap-2">
                 <ClipboardCheck className="h-5 w-5 text-[#0F42C0]" aria-hidden="true" />
@@ -309,65 +256,6 @@ export function InternalBerandaPage() {
               </ul>
             )}
           </Card>
-
-          <Card className="space-y-4 p-5 lg:col-span-4">
-            <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
-              <UserCheck className="h-5 w-5 text-[#0F42C0]" aria-hidden="true" />
-              <h2 className="font-heading text-lg font-bold text-slate-900">
-                Kewenangan & Tautan Cepat
-              </h2>
-            </div>
-
-            <div className="space-y-2 text-sm text-slate-700">
-              <p className="font-semibold text-slate-900">{roleMeta.heading}</p>
-              <p className="leading-relaxed">{roleMeta.description}</p>
-            </div>
-
-            <div className="space-y-2 pt-1">
-              <Link
-                to="/app/nominasi"
-                className="flex min-h-[44px] items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-medium text-slate-900 hover:bg-slate-100"
-              >
-                <span>Manajemen Nominasi & PDF</span>
-                <ArrowRight className="h-4 w-4 text-slate-600" aria-hidden="true" />
-              </Link>
-              <Link
-                to="/app/dashboard"
-                className="flex min-h-[44px] items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-medium text-slate-900 hover:bg-slate-100"
-              >
-                <span>Dashboard KPI & Audit Ringkas</span>
-                <ArrowRight className="h-4 w-4 text-slate-600" aria-hidden="true" />
-              </Link>
-              {user.role === 'ADMIN' ? (
-                <Link
-                  to="/app/pengguna"
-                  className="flex min-h-[44px] items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-medium text-slate-900 hover:bg-slate-100"
-                >
-                  <span>Manajemen Pengguna Internal</span>
-                  <ArrowRight className="h-4 w-4 text-slate-600" aria-hidden="true" />
-                </Link>
-              ) : null}
-              <Link
-                to="/app/tentang"
-                className="flex min-h-[44px] items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-medium text-slate-900 hover:bg-slate-100"
-              >
-                <span>Tata Kelola UU PDP & Status DB</span>
-                <ArrowRight className="h-4 w-4 text-slate-600" aria-hidden="true" />
-              </Link>
-            </div>
-
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
-              <div className="flex items-center gap-1.5 font-semibold text-slate-900">
-                <ShieldCheck className="h-4 w-4 text-[#0F42C0]" aria-hidden="true" />
-                <span>Sesi Resmi Terbatas Peran</span>
-              </div>
-              <p className="mt-1">
-                Peran Anda ditetapkan secara ketat di server dan tidak dapat dialihkan dari
-                antarmuka peramban.
-              </p>
-            </div>
-          </Card>
-        </div>
       ) : null}
     </div>
   );

@@ -1,7 +1,7 @@
 import { Activity, Edit3, RefreshCw, ShieldAlert, UserPlus, Users } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { ROLE_CODES, ROLE_LABELS } from '@shared/constants';
+import { INTERNAL_ROLE_CODES, ROLE_LABELS } from '@shared/constants';
 import type { AuditLogDTO, RoleCode, UserAdminDTO } from '@shared/types';
 import {
   Alert,
@@ -673,7 +673,7 @@ export function UsersAdminPage() {
                   disabled={editingSelf}
                   onChange={(e) => setForm((prev) => ({ ...prev, role: e.target.value as RoleCode }))}
                 >
-                  {ROLE_CODES.map((roleCode) => (
+                  {INTERNAL_ROLE_CODES.map((roleCode) => (
                     <option key={roleCode} value={roleCode}>
                       {roleCode} ({ROLE_LABELS[roleCode]})
                     </option>

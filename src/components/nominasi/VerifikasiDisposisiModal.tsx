@@ -2,10 +2,10 @@ import { Download, FileCheck2, FileText, RefreshCw, Send, ShieldCheck } from 'lu
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import {
   CHECKLIST_KEYS,
-  CHECKLIST_LABELS,
   ENDORSEMENT_MODE_SIMULATION,
   ENDORSEMENT_SIMULATION_LABEL,
 } from '@shared/constants';
+import { getScholarshipFormConfig } from '@shared/scholarshipForms';
 import type {
   AuthUserDTO,
   ChecklistSyarat,
@@ -541,39 +541,72 @@ export function VerifikasiDisposisiModal({
               ) : null}
 
               <div className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50 p-4">
-                <div className="flex items-center gap-2">
-                  <FileCheck2 className="h-4 w-4 text-[#0F42C0]" aria-hidden="true" />
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Checklist 5 Syarat Administrasi Beasiswa Luar Negeri
-                  </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FileCheck2 className="h-4 w-4 text-[#0F42C0]" aria-hidden="true" />
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Checklist 5 Syarat Administrasi ({detail.kategori_jenis ?? 'Beasiswa Luar Negeri'})
+                    </h3>
+                  </div>
                 </div>
 
-                <div className="space-y-2">
-                  {CHECKLIST_KEYS.map((key, index) => (
-                    <label
-                      key={key}
-                      className={`flex min-h-[44px] items-center gap-3 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 ${
-                        canVerify ? 'cursor-pointer hover:bg-slate-50' : 'opacity-80'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={Boolean(checklist[key])}
-                        disabled={!canVerify || actionLoading}
-                        onChange={(event) =>
-                          setChecklist((prev) => ({
-                            ...prev,
-                            [key]: event.target.checked,
-                          }))
-                        }
-                        className="h-4 w-4 rounded border-slate-400"
-                      />
-                      <span>
-                        {index + 1}. {CHECKLIST_LABELS[key]}
-                      </span>
-                    </label>
-                  ))}
-                </div>
+                {(() => {
+                  const formCfg = getScholarshipFormConfig(detail.kategori_jenis);
+                  const extraEntries = Object.entries(detail.data_tambahan_json ?? {}).filter(
+                    ([, val]) => Boolean(val && val.trim()),
+                  );
+                  return (
+                    <>
+                      {extraEntries.length > 0 ? (
+                        <div className="rounded-lg border border-[#5882E8]/30 bg-[#EEF3FD]/70 p-3">
+                          <p className="mb-1.5 text-xs font-bold text-[#1F06AC]">
+                            Rincian Tambahan Jalur Beasiswa
+                          </p>
+                          <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            {extraEntries.map(([k, v]) => {
+                              const fieldDef = formCfg.fields.find((f) => f.key === k);
+                              return (
+                                <div key={k}>
+                                  <dt className="text-[11px] font-semibold text-slate-600">
+                                    {fieldDef?.label ?? k.replace(/_/g, ' ')}
+                                  </dt>
+                                  <dd className="text-xs text-slate-900">{v}</dd>
+                                </div>
+                              );
+                            })}
+                          </dl>
+                        </div>
+                      ) : null}
+
+                      <div className="space-y-2">
+                        {CHECKLIST_KEYS.map((key, index) => (
+                          <label
+                            key={key}
+                            className={`flex min-h-[44px] items-center gap-3 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 ${
+                              canVerify ? 'cursor-pointer hover:bg-slate-50' : 'opacity-80'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={Boolean(checklist[key])}
+                              disabled={!canVerify || actionLoading}
+                              onChange={(event) =>
+                                setChecklist((prev) => ({
+                                  ...prev,
+                                  [key]: event.target.checked,
+                                }))
+                              }
+                              className="h-4 w-4 rounded border-slate-400"
+                            />
+                            <span>
+                              {index + 1}. {formCfg.checklistLabels[key]}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

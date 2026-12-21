@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CHECKLIST_KEYS,
   DISPOSISI_STATUS,
+  INTERNAL_ROLE_CODES,
   ROLE_CODES,
   SCHOLARSHIP_CATEGORIES,
   STANDARD_AGENCIES,
@@ -21,7 +22,8 @@ describe('shared constants', () => {
     expect(SCHOLARSHIP_CATEGORIES).toContain('Beasiswa Magister Bilateral');
     expect(SCHOLARSHIP_CATEGORIES).toContain('Pelatihan Kepemimpinan Global');
     expect(CHECKLIST_KEYS).toHaveLength(5);
-    expect(ROLE_CODES).toEqual(['ADMIN', 'VERIFIKATOR', 'PIMPINAN']);
+    expect(INTERNAL_ROLE_CODES).toEqual(['ADMIN', 'VERIFIKATOR', 'PIMPINAN']);
+    expect(ROLE_CODES).toEqual(['ADMIN', 'VERIFIKATOR', 'PIMPINAN', 'PESERTA']);
     expect(STATUS_ALUR).toHaveLength(8);
     expect(DISPOSISI_STATUS).toEqual(['BELUM', 'BARU', 'DIPROSES', 'SELESAI']);
     expect(STANDARD_AGENCIES.length).toBeGreaterThanOrEqual(10);

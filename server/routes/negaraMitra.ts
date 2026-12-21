@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { SKEMA_KEMITRAAN } from '../../shared/constants';
+import { INTERNAL_ROLE_CODES, SKEMA_KEMITRAAN } from '../../shared/constants';
 import type { NegaraMitraDTO, SkemaKemitraan } from '../../shared/types';
 import type { DbAdapter } from '../db/adapter';
 import { requireAuth, requireRole } from '../middleware/auth';
@@ -107,6 +107,7 @@ export function createNegaraMitraRouter(db: DbAdapter): Router {
   router.get(
     '/',
     requireAuth,
+    requireRole(INTERNAL_ROLE_CODES),
     asyncHandler(async (req, res) => {
       const { skema, activeOnly } = listQuerySchema.parse(req.query);
       const conditions: string[] = [];

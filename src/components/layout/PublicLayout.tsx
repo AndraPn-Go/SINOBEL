@@ -27,9 +27,11 @@ function BrandEmblem() {
 export function PublicLayout({
   children,
   lockViewport = false,
+  hideFooter = false,
 }: {
   children: ReactNode;
   lockViewport?: boolean;
+  hideFooter?: boolean;
 }) {
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
@@ -37,10 +39,15 @@ export function PublicLayout({
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const isPeserta = user?.role === 'PESERTA';
+  const workspaceTo = isPeserta ? '/peserta/dashboard' : '/app';
+  const workspaceLabel = isPeserta ? 'Dashboard Peserta' : 'Ruang Kerja';
+
   const handleLogout = async () => {
+    const wasPeserta = user?.role === 'PESERTA';
     await logout();
     setMobileMenuOpen(false);
-    navigate('/masuk');
+    navigate(wasPeserta ? '/peserta/masuk' : '/akses-ktln');
   };
 
   const centerNavLinkClass = ({ isActive }: { isActive: boolean }) =>
@@ -107,7 +114,7 @@ export function PublicLayout({
               {user ? (
                 <>
                   <NavLink
-                    to="/app"
+                    to={workspaceTo}
                     className={({ isActive }) =>
                       `inline-flex min-h-[44px] items-center rounded-full px-4 py-2 text-sm font-semibold transition-colors ${
                         isActive
@@ -116,7 +123,7 @@ export function PublicLayout({
                       }`
                     }
                   >
-                    Ruang Kerja
+                    {workspaceLabel}
                   </NavLink>
                   <Button
                     variant="outline"
@@ -130,9 +137,9 @@ export function PublicLayout({
                 </>
               ) : (
                 <NavLink
-                  to="/masuk"
+                  to="/peserta/masuk"
                   className={({ isActive }) =>
-                    `inline-flex min-h-[44px] items-center gap-2 rounded-full border px-5 py-2 text-sm font-semibold shadow-sm shadow-[#1F06AC]/20 transition-colors ${
+                    `inline-flex min-h-[44px] items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold shadow-sm shadow-[#1F06AC]/20 transition-colors ${
                       isActive
                         ? 'border-[#120B59] bg-[#120B59] text-white'
                         : 'border-[#0F42C0] bg-[#0F42C0] text-white hover:border-[#1F06AC] hover:bg-[#1F06AC]'
@@ -140,7 +147,7 @@ export function PublicLayout({
                   }
                 >
                   <LogIn className="h-4 w-4" aria-hidden="true" />
-                  <span>Masuk</span>
+                  <span>Masuk / Daftar</span>
                 </NavLink>
               )}
             </div>
@@ -187,11 +194,11 @@ export function PublicLayout({
               {user ? (
                 <>
                   <NavLink
-                    to="/app"
+                    to={workspaceTo}
                     onClick={() => setMobileMenuOpen(false)}
                     className={mobileNavLinkClass}
                   >
-                    Ruang Kerja
+                    {workspaceLabel}
                   </NavLink>
                   <Button
                     variant="outline"
@@ -204,11 +211,11 @@ export function PublicLayout({
                 </>
               ) : (
                 <NavLink
-                  to="/masuk"
+                  to="/peserta/masuk"
                   onClick={() => setMobileMenuOpen(false)}
                   className={mobileNavLinkClass}
                 >
-                  Masuk
+                  Masuk / Daftar
                 </NavLink>
               )}
             </div>
@@ -218,12 +225,18 @@ export function PublicLayout({
 
       <main
         id="main-content"
-        className={lockViewport ? 'relative flex flex-1 flex-col overflow-hidden' : 'flex-1'}
+        className={
+          lockViewport
+            ? 'relative flex flex-1 flex-col overflow-hidden'
+            : hideFooter
+              ? 'relative flex flex-1 flex-col'
+              : 'flex-1'
+        }
       >
         {children}
       </main>
 
-      {!lockViewport ? (
+      {!lockViewport && !hideFooter ? (
         <footer className="bg-[#120B59] text-slate-200">
         <div
           className="h-1 bg-gradient-to-r from-[#1F06AC] via-[#0F42C0] to-[#5882E8]"
@@ -283,19 +296,12 @@ export function PublicLayout({
               </Link>
               {user ? (
                 <Link
-                  to="/app"
+                  to={workspaceTo}
                   className="inline-flex min-h-[44px] items-center rounded-full bg-[#E3EF4F] px-5 font-semibold text-[#0F172A] transition-colors hover:bg-[#D7E535]"
                 >
-                  Ruang Kerja
+                  {workspaceLabel}
                 </Link>
-              ) : (
-                <Link
-                  to="/masuk"
-                  className="inline-flex min-h-[44px] items-center rounded-full bg-[#E3EF4F] px-5 font-semibold text-[#0F172A] transition-colors hover:bg-[#D7E535]"
-                >
-                  Masuk
-                </Link>
-              )}
+              ) : null}
             </nav>
           </div>
 

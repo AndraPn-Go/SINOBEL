@@ -50,7 +50,7 @@ export function LoginPage() {
   const rafIdRef = useRef<number | null>(null);
   const stepTrailRef = useRef<() => void>(() => {});
 
-  // Lock document scroll strictly while on /masuk
+  // Lock document scroll strictly while on /akses-ktln
   useEffect(() => {
     const html = document.documentElement;
     const body = document.body;
@@ -156,7 +156,7 @@ export function LoginPage() {
   }, []);
 
   if (!authLoading && user) {
-    return <Navigate to={redirectTarget} replace />;
+    return <Navigate to={user.role === 'PESERTA' ? '/peserta/dashboard' : redirectTarget} replace />;
   }
 
   const setTrailVisibility = (show: boolean) => {
@@ -228,8 +228,10 @@ export function LoginPage() {
     setErrorMessage(null);
 
     try {
-      await login(trimmedUsername, password);
-      navigate(redirectTarget, { replace: true });
+      const signedIn = await login(trimmedUsername, password);
+      navigate(signedIn.role === 'PESERTA' ? '/peserta/dashboard' : redirectTarget, {
+        replace: true,
+      });
     } catch (error) {
       if (error instanceof ApiError) {
         setErrorMessage(error.message);

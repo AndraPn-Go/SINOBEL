@@ -81,7 +81,7 @@ describe('Dual-Adapter, migration, seed, and append-only audit', () => {
     await seedDatabase(db, uploadDir);
 
     const roleCount = await db.query<{ cnt: number }>('SELECT COUNT(*)::int AS cnt FROM roles');
-    expect(roleCount.rows[0].cnt).toBe(3);
+    expect(roleCount.rows[0].cnt).toBe(4);
 
     const usersRes = await db.query<{ username: string; password_hash: string }>(
       'SELECT username, password_hash FROM users ORDER BY username',

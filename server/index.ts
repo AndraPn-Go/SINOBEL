@@ -4,11 +4,13 @@ import { createApp } from './app';
 import { loadConfig } from './config';
 import { createDbAdapter } from './db/adapter';
 import { runMigrations } from './db/migrate';
+import { ensureAlumniSeeded } from './db/seed';
 
 export async function startServer(): Promise<void> {
   const config = loadConfig();
   const db = await createDbAdapter(config);
   const migrationVersion = await runMigrations(db);
+  await ensureAlumniSeeded(db);
   const app = createApp(db, config);
 
   const server = app.listen(config.port, () => {

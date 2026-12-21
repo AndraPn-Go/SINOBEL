@@ -5,11 +5,11 @@ import { createElement, useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  CHECKLIST_LABELS,
   ENDORSEMENT_MODE_SIMULATION,
   ENDORSEMENT_SIMULATION_LABEL,
   SCHOLARSHIP_CATEGORIES,
 } from '../../shared/constants';
+import { getScholarshipFormConfig } from '../../shared/scholarshipForms';
 import type {
   AuthUserDTO,
   DashboardStatsDTO,
@@ -557,10 +557,13 @@ describe('Task 9: Internal Staff Workspace UI', () => {
       expect(iframe?.getAttribute('src')).toBe(`/api/nominasi/${detailReadyForEndorse.id}/pdf`);
     });
 
-    // Tab 2: 5-item checklist
+    // Tab 2: 5-item checklist (dynamically tailored to kategori_jenis)
     const tab2 = screen.getByRole('tab', { name: /Verifikasi 5 Syarat/i });
     fireEvent.click(tab2);
-    for (const label of Object.values(CHECKLIST_LABELS)) {
+    const expectedChecklistLabels = getScholarshipFormConfig(
+      detailReadyForEndorse.kategori_jenis,
+    ).checklistLabels;
+    for (const label of Object.values(expectedChecklistLabels)) {
       expect(screen.getByText((content) => content.includes(label))).toBeInTheDocument();
     }
 
@@ -617,6 +620,9 @@ describe('Task 9: Internal Staff Workspace UI', () => {
             },
             200,
           );
+        }
+        if (url === '/api/nominasi/queue') {
+          return jsonResponse({ items: [revisiNominasi] }, 200);
         }
         if (url.startsWith('/api/nominasi?')) {
           return jsonResponse({ items: [revisiNominasi], total: 1, page: 1, limit: 10 }, 200);

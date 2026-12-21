@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { INTERNAL_ROLE_CODES } from '../../shared/constants';
 import { scrubSensitiveText } from '../../shared/privacy';
 import type {
   AuditLogDTO,
@@ -7,7 +8,7 @@ import type {
   SkemaKemitraan,
 } from '../../shared/types';
 import type { DbAdapter } from '../db/adapter';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireRole } from '../middleware/auth';
 import { asyncHandler, recordQueryTimingHeader } from '../middleware/security';
 
 interface KpiCountsRow {
@@ -60,6 +61,7 @@ export function createDashboardRouter(db: DbAdapter): Router {
   router.get(
     '/',
     requireAuth,
+    requireRole(INTERNAL_ROLE_CODES),
     asyncHandler(async (_req, res) => {
       const startMs = performance.now();
 

@@ -42,9 +42,12 @@ interface SessionLookupRow {
   idle_seconds: number;
   id: string;
   username: string;
+  email: string | null;
   full_name: string;
-  nip_petugas: string;
+  nip_petugas: string | null;
   jabatan: string;
+  no_wa: string | null;
+  avatar_storage_key: string | null;
   is_active: boolean;
   role_code: RoleCode;
   role_name: string;
@@ -71,9 +74,12 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
        EXTRACT(EPOCH FROM (NOW() - s.last_activity_at))::double precision AS idle_seconds,
        u.id,
        u.username,
+       u.email,
        u.full_name,
        u.nip_petugas,
        u.jabatan,
+       u.no_wa,
+       u.avatar_storage_key,
        u.is_active,
        r.code AS role_code,
        r.name AS role_name
@@ -106,11 +112,17 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
   const authUser: AuthUserDTO = {
     id: row.id,
     username: row.username,
+    email: row.email,
     role: row.role_code,
     role_name: row.role_name,
     full_name: row.full_name,
     nip_petugas_masked: maskNipOfficer(row.nip_petugas),
     jabatan: row.jabatan,
+    no_wa: row.no_wa,
+    has_avatar: Boolean(row.avatar_storage_key),
+    avatar_url: row.avatar_storage_key
+      ? `/api/peserta/profile/avatar?v=${encodeURIComponent(row.avatar_storage_key)}`
+      : null,
     is_active: row.is_active,
   };
 
@@ -119,7 +131,7 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
   next();
 });
 
-export function requireRole(allowedRoles: RoleCode[]): RequestHandler {
+export function requireRole(allowedRoles: readonly RoleCode[]): RequestHandler {
   return (req, _res, next) => {
     if (!req.authUser) {
       next(new AppError(401, 'UNAUTHORIZED', 'Autentikasi diperlukan.'));

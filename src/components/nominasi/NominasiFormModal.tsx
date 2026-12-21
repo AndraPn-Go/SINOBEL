@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { MAX_PDF_BYTES, STANDARD_AGENCIES } from '@shared/constants';
+import { getScholarshipFormConfig } from '@shared/scholarshipForms';
 import type {
   KategoriDTO,
   NegaraMitraDTO,
@@ -12,6 +13,7 @@ import {
   Input,
   ModalDialog,
   Select,
+  Textarea,
 } from '@/components/ui/Primitives';
 import { ApiError, apiFetch } from '@/lib/api';
 import { formatBytes } from '@/lib/format';
@@ -71,6 +73,7 @@ export function NominasiFormModal({
   const [jabatanPeserta, setJabatanPeserta] = useState('');
   const [kategoriId, setKategoriId] = useState('');
   const [negaraMitraId, setNegaraMitraId] = useState('');
+  const [dataTambahan, setDataTambahan] = useState<Record<string, string>>({});
   const [pdfFile, setPdfFile] = useState<File | null>(null);
 
   const [existingPdfInfo, setExistingPdfInfo] = useState<{
@@ -99,6 +102,7 @@ export function NominasiFormModal({
     setJabatanPeserta('');
     setKategoriId('');
     setNegaraMitraId('');
+    setDataTambahan({});
     setPdfFile(null);
     setExistingPdfInfo(null);
     setRowVersion(1);
@@ -181,6 +185,7 @@ export function NominasiFormModal({
         setJabatanPeserta(detail.jabatan_peserta);
         setKategoriId(detail.kategori_id);
         setNegaraMitraId(detail.negara_mitra_id);
+        setDataTambahan(detail.data_tambahan_json ?? {});
         setPdfFile(null);
         setExistingPdfInfo({
           name: detail.pdf_original_name,
@@ -221,6 +226,11 @@ export function NominasiFormModal({
 
   const effectiveInstansi =
     agencySelect === CUSTOM_AGENCY_VALUE ? customInstansi.trim() : agencySelect.trim();
+
+  const selectedKategori = kategoriOptions.find((k) => k.id === kategoriId);
+  const dynamicFormConfig = selectedKategori
+    ? getScholarshipFormConfig(selectedKategori.jenis_dokumen)
+    : null;
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -303,6 +313,14 @@ export function NominasiFormModal({
       formData.append('jabatan_peserta', trimmedJabatan);
       formData.append('kategori_id', kategoriId);
       formData.append('negara_mitra_id', negaraMitraId);
+      if (dynamicFormConfig) {
+        const filteredExtra: Record<string, string> = {};
+        for (const field of dynamicFormConfig.fields) {
+          const val = (dataTambahan[field.key] ?? '').trim();
+          if (val) filteredExtra[field.key] = val;
+        }
+        formData.append('data_tambahan_json', JSON.stringify(filteredExtra));
+      }
 
       if (confirmSoftDuplicate) {
         formData.append('confirm_soft_duplicate', 'true');
@@ -569,6 +587,55 @@ export function NominasiFormModal({
               ))}
             </Select>
           </div>
+
+          {dynamicFormConfig ? (
+            <div className="space-y-3 rounded-lg border border-[#5882E8]/30 bg-[#EEF3FD]/70 p-4">
+              <div className="space-y-1">
+                <p className="text-xs font-bold uppercase tracking-wide text-[#1F06AC]">
+                  Formulir Khusus: {selectedKategori?.jenis_dokumen}
+                </p>
+                <p className="text-xs leading-relaxed text-slate-700">
+                  {dynamicFormConfig.documentHint}
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {dynamicFormConfig.fields.map((field) =>
+                  field.type === 'textarea' ? (
+                    <div key={field.key} className="sm:col-span-2">
+                      <Textarea
+                        id={`form-extra-${field.key}`}
+                        label={field.label}
+                        placeholder={field.placeholder}
+                        rows={2}
+                        value={dataTambahan[field.key] ?? ''}
+                        onChange={(event) =>
+                          setDataTambahan((prev) => ({
+                            ...prev,
+                            [field.key]: event.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                  ) : (
+                    <Input
+                      key={field.key}
+                      id={`form-extra-${field.key}`}
+                      type={field.type === 'number' ? 'number' : 'text'}
+                      label={field.label}
+                      placeholder={field.placeholder}
+                      value={dataTambahan[field.key] ?? ''}
+                      onChange={(event) =>
+                        setDataTambahan((prev) => ({
+                          ...prev,
+                          [field.key]: event.target.value,
+                        }))
+                      }
+                    />
+                  ),
+                )}
+              </div>
+            </div>
+          ) : null}
 
           <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-4">
             <label htmlFor="form-pdf-file" className="block text-sm font-medium text-slate-900">

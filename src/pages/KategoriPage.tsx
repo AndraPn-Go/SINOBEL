@@ -1,4 +1,4 @@
-import { BookOpen, Edit3, Lock, Plus, RefreshCw, Search } from 'lucide-react';
+import { BookOpen, Edit3, Plus, RefreshCw, Search } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { SCHOLARSHIP_CATEGORIES } from '@shared/constants';
 import type { KategoriDTO, ScholarshipCategoryType } from '@shared/types';
@@ -265,7 +265,7 @@ export function KategoriPage() {
       ) : null}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="space-y-4 lg:col-span-8">
+        <div className={isAdmin ? 'space-y-4 lg:col-span-8' : 'space-y-4 lg:col-span-12'}>
           <Card className="p-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div className="min-w-0 flex-1">
@@ -414,8 +414,8 @@ export function KategoriPage() {
           </Card>
         </div>
 
-        <aside className="lg:col-span-4">
-          {isAdmin ? (
+        {isAdmin ? (
+          <aside className="lg:col-span-4">
             <Card className="p-5 lg:sticky lg:top-24">
               <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
                 <div className="flex items-center gap-2">
@@ -531,28 +531,8 @@ export function KategoriPage() {
                 </div>
               </form>
             </Card>
-          ) : (
-            <Card className="p-5 lg:sticky lg:top-24">
-              <div className="flex items-start gap-3">
-                <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#0F42C0]" aria-hidden="true" />
-                <div className="space-y-2">
-                  <h2 className="font-heading text-base font-bold text-slate-900">
-                    Mode Baca Saja (Non-Administrator)
-                  </h2>
-                  <p className="text-sm leading-relaxed text-slate-700">
-                    Penambahan, penyuntingan, dan penonaktifan master kategori beasiswa dibatasi
-                    khusus untuk peran ADMIN Biro KTLN.
-                  </p>
-                  <p className="text-xs leading-relaxed text-slate-600">
-                    Anda masuk sebagai {user?.role_name ?? user?.role ?? 'Petugas'}. Anda dapat
-                    meninjau seluruh 6 skema murni beasiswa luar negeri ASN, kuota tahunan
-                    informatif, dan jumlah arsip aktif di samping.
-                  </p>
-                </div>
-              </div>
-            </Card>
-          )}
-        </aside>
+          </aside>
+        ) : null}
       </div>
     </div>
   );

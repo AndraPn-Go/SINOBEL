@@ -1,12 +1,14 @@
 import type {
   CHECKLIST_KEYS,
   DISPOSISI_STATUS,
+  INTERNAL_ROLE_CODES,
   ROLE_CODES,
   SCHOLARSHIP_CATEGORIES,
   SKEMA_KEMITRAAN,
   STATUS_ALUR,
 } from './constants';
 
+export type InternalRoleCode = (typeof INTERNAL_ROLE_CODES)[number];
 export type RoleCode = (typeof ROLE_CODES)[number];
 export type StatusAlur = (typeof STATUS_ALUR)[number];
 export type DisposisiStatus = (typeof DISPOSISI_STATUS)[number];
@@ -27,12 +29,29 @@ export interface ApiErrorEnvelope {
 export interface AuthUserDTO {
   id: string;
   username: string;
+  email?: string | null;
   role: RoleCode;
   role_name: string;
   full_name: string;
   nip_petugas_masked: string;
   jabatan: string;
+  no_wa?: string | null;
+  has_avatar?: boolean;
+  avatar_url?: string | null;
   is_active: boolean;
+}
+
+export interface PesertaProfileDTO {
+  id: string;
+  email: string;
+  full_name: string;
+  nip_petugas: string | null;
+  nip_petugas_masked: string;
+  no_wa: string | null;
+  instansi: string;
+  has_avatar: boolean;
+  avatar_url: string | null;
+  updated_at: string;
 }
 
 export interface UserAdminDTO extends AuthUserDTO {
@@ -117,6 +136,8 @@ export interface NominasiDTO {
   alasan_terminal: string | null;
   terminal_from_status: StatusAlur | null;
   created_by: string;
+  peserta_user_id?: string | null;
+  data_tambahan_json?: Record<string, string>;
   row_version: number;
   created_at: string;
   updated_at: string;
@@ -237,4 +258,78 @@ export interface AgencySummaryItem {
   disposisi: number;
   disahkan: number;
   ditolak: number;
+}
+
+export interface AlumniDTO {
+  id: string;
+  nama_lengkap: string;
+  instansi: string;
+  kategori_id: string | null;
+  kategori_nama: string | null;
+  kategori_jenis: ScholarshipCategoryType | null;
+  negara_mitra_id: string | null;
+  negara_nama: string | null;
+  kampus_lembaga: string;
+  tahun_lulus: number;
+  ringkasan_capaian: string;
+  tampil_publik: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PublicAlumniDTO {
+  id: string;
+  nama_lengkap: string;
+  instansi: string;
+  kategori_nama: string | null;
+  negara_nama: string | null;
+  kampus_lembaga: string;
+  tahun_lulus: number;
+  ringkasan_capaian: string;
+}
+
+export type NotificationCategory =
+  | 'PENGAJUAN'
+  | 'VERIFIKASI'
+  | 'REVISI'
+  | 'DISPOSISI'
+  | 'PENGESAHAN'
+  | 'PENOLAKAN'
+  | 'SISTEM';
+
+export interface NotificationDTO {
+  id: string;
+  user_id: string;
+  title: string;
+  message: string;
+  category: NotificationCategory;
+  link_path: string | null;
+  is_read: boolean;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface PesertaOverviewDTO {
+  tahun_anggaran: number;
+  profile_complete: boolean;
+  unread_notifications: number;
+  active_application: {
+    id: string;
+    nomor_surat: string;
+    kategori_id: string;
+    kategori_nama: string;
+    kategori_jenis: ScholarshipCategoryType;
+    negara_nama: string;
+    status_alur: StatusAlur;
+    disposisi_status: DisposisiStatus;
+    locked_for_year: boolean;
+    updated_at: string;
+  } | null;
+  announcements: Array<{
+    id: string;
+    tag: string;
+    title: string;
+    body: string;
+    dateLabel: string;
+  }>;
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { SCHOLARSHIP_CATEGORIES } from '../../shared/constants';
+import { INTERNAL_ROLE_CODES, SCHOLARSHIP_CATEGORIES } from '../../shared/constants';
 import type { KategoriDTO, ScholarshipCategoryType } from '../../shared/types';
 import type { DbAdapter } from '../db/adapter';
 import { requireAuth, requireRole } from '../middleware/auth';
@@ -97,6 +97,7 @@ export function createKategoriRouter(db: DbAdapter): Router {
   router.get(
     '/',
     requireAuth,
+    requireRole(INTERNAL_ROLE_CODES),
     asyncHandler(async (req, res) => {
       const { activeOnly } = listQuerySchema.parse(req.query);
       const whereClause = activeOnly === 'true' ? 'WHERE k.is_active = TRUE' : '';

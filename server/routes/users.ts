@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { ROLE_CODES } from '../../shared/constants';
+import { INTERNAL_ROLE_CODES } from '../../shared/constants';
 import { maskNipOfficer } from '../../shared/privacy';
 import type { PicOptionDTO, RoleCode, UserAdminDTO } from '../../shared/types';
 import type { DbAdapter } from '../db/adapter';
@@ -43,7 +43,7 @@ const createUserSchema = z.object({
   full_name: z.string().trim().min(1, 'Nama lengkap wajib diisi.').max(120),
   nip_petugas: nipSchema,
   jabatan: z.string().trim().min(1, 'Jabatan wajib diisi.').max(120),
-  role: z.enum(ROLE_CODES, {
+  role: z.enum(INTERNAL_ROLE_CODES, {
     errorMap: () => ({ message: 'Peran pengguna harus ADMIN, VERIFIKATOR, atau PIMPINAN.' }),
   }),
   is_active: z.boolean().optional().default(true),
@@ -57,7 +57,7 @@ const updateUserSchema = z
     nip_petugas: nipSchema.optional(),
     jabatan: z.string().trim().min(1, 'Jabatan tidak boleh kosong.').max(120).optional(),
     role: z
-      .enum(ROLE_CODES, {
+      .enum(INTERNAL_ROLE_CODES, {
         errorMap: () => ({ message: 'Peran pengguna harus ADMIN, VERIFIKATOR, atau PIMPINAN.' }),
       })
       .optional(),
@@ -75,7 +75,7 @@ interface UserRow {
   role_code: RoleCode;
   role_name: string;
   full_name: string;
-  nip_petugas: string;
+  nip_petugas: string | null;
   jabatan: string;
   is_active: boolean;
   created_at: Date | string;
@@ -93,7 +93,7 @@ function mapUserAdminRow(row: UserRow): UserAdminDTO {
     role: row.role_code,
     role_name: row.role_name,
     full_name: row.full_name,
-    nip_petugas: row.nip_petugas,
+    nip_petugas: row.nip_petugas ?? '',
     nip_petugas_masked: maskNipOfficer(row.nip_petugas),
     jabatan: row.jabatan,
     is_active: Boolean(row.is_active),
