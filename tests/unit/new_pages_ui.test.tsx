@@ -287,7 +287,36 @@ describe('New Pages & Optimization UI Suite', () => {
                 disposisi_status: 'BELUM',
                 currentStage: 2,
                 isTerminal: false,
-                stages: [{ number: 1, label: 'Registrasi', state: 'COMPLETED' }],
+                stages: [
+                  {
+                    stage: 1,
+                    code: 'REGISTRASI',
+                    label: '01 Registrasi Surat',
+                    status: 'completed',
+                    description: 'Berkas pengusulan telah teregistrasi.',
+                  },
+                  {
+                    stage: 2,
+                    code: 'VERIFIKASI',
+                    label: '02 Verifikasi KTLN',
+                    status: 'revision',
+                    description: 'Perlu Revisi: Unggah ulang LoA yang jelas.',
+                  },
+                  {
+                    stage: 3,
+                    code: 'DISPOSISI',
+                    label: '03 Disposisi Pimpinan',
+                    status: 'pending',
+                    description: 'Menunggu penyelesaian revisi verifikasi.',
+                  },
+                  {
+                    stage: 4,
+                    code: 'PENGESAHAN',
+                    label: '04 Pengesahan Akhir',
+                    status: 'pending',
+                    description: 'Menunggu penerbitan pengesahan akhir.',
+                  },
+                ],
                 catatan_revisi_publik: 'Unggah ulang LoA yang jelas.',
                 alasan_terminal: null,
                 pengesahan_nomor: null,
@@ -306,8 +335,11 @@ describe('New Pages & Optimization UI Suite', () => {
 
     renderWithRouter(createElement(PesertaTrackingPage));
     await waitFor(() => {
-      expect(screen.getByText(/Unggah ulang LoA yang jelas\./i)).toBeInTheDocument();
+      expect(screen.getAllByText(/Unggah ulang LoA yang jelas\./i).length).toBeGreaterThan(0);
     });
+    expect(screen.getByText('Tahap 01')).toBeInTheDocument();
+    expect(screen.getByText('Registrasi Surat')).toBeInTheDocument();
+    expect(screen.getByText('Verifikasi KTLN')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Kirim PDF Revisi/i })).toBeInTheDocument();
   });
 
