@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { createElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { projectPublicStages } from '../../shared/fsm';
 import type { AlumniDTO, AuthUserDTO, NotificationDTO, PesertaOverviewDTO, PublicAlumniDTO } from '@shared/types';
 import { NotificationBell, emitNotificationsUpdated } from '../../src/components/NotificationBell';
 import { PublicAlumniSection } from '../../src/components/PublicAlumniSection';
@@ -285,9 +286,14 @@ describe('New Pages & Optimization UI Suite', () => {
                 pdf_version: 1,
                 status_alur: 'PERLU_REVISI',
                 disposisi_status: 'BELUM',
-                currentStage: 2,
-                isTerminal: false,
-                stages: [{ number: 1, label: 'Registrasi', state: 'COMPLETED' }],
+                ...projectPublicStages({
+                  status_alur: 'PERLU_REVISI',
+                  disposisi_status: 'BELUM',
+                  catatan_revisi_publik: 'Unggah ulang LoA yang jelas.',
+                  alasan_terminal: null,
+                  terminal_from_status: null,
+                  pengesahan_nomor: null,
+                }),
                 catatan_revisi_publik: 'Unggah ulang LoA yang jelas.',
                 alasan_terminal: null,
                 pengesahan_nomor: null,
@@ -306,7 +312,7 @@ describe('New Pages & Optimization UI Suite', () => {
 
     renderWithRouter(createElement(PesertaTrackingPage));
     await waitFor(() => {
-      expect(screen.getByText(/Unggah ulang LoA yang jelas\./i)).toBeInTheDocument();
+      expect(screen.getAllByText(/Unggah ulang LoA yang jelas\./i).length).toBeGreaterThanOrEqual(1);
     });
     expect(screen.getByRole('button', { name: /Kirim PDF Revisi/i })).toBeInTheDocument();
   });

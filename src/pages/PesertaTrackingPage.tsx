@@ -11,7 +11,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MAX_PDF_BYTES } from '@shared/constants';
 import { getScholarshipFormConfig } from '@shared/scholarshipForms';
-import type { DisposisiStatus, ScholarshipCategoryType, StatusAlur } from '@shared/types';
+import type {
+  DisposisiStatus,
+  PublicStageItem,
+  ScholarshipCategoryType,
+  StatusAlur,
+} from '@shared/types';
 import {
   Alert,
   Badge,
@@ -22,16 +27,6 @@ import {
 } from '@/components/ui/Primitives';
 import { ApiError, apiFetch } from '@/lib/api';
 import { formatBytes } from '@/lib/format';
-
-interface StageItem {
-  number?: number;
-  stage?: number;
-  label?: string;
-  title?: string;
-  state: string;
-  note?: string | null;
-  detail?: string | null;
-}
 
 interface PesertaSubmissionItem {
   id: string;
@@ -53,7 +48,7 @@ interface PesertaSubmissionItem {
   disposisi_status: DisposisiStatus;
   currentStage: number;
   isTerminal: boolean;
-  stages: StageItem[];
+  stages: PublicStageItem[];
   catatan_revisi_publik: string | null;
   alasan_terminal: string | null;
   pengesahan_nomor: string | null;
@@ -64,15 +59,21 @@ interface PesertaSubmissionItem {
   updated_at: string;
 }
 
-function getStageBadgeClass(state: string): string {
-  const s = state.toUpperCase();
-  if (s === 'COMPLETED' || s === 'DONE') return 'border-emerald-300 bg-emerald-50 text-emerald-900';
-  if (s === 'CURRENT' || s === 'ACTIVE') return 'border-[#0F42C0] bg-[#EEF3FD] text-[#1F06AC]';
-  if (s === 'REVISION' || s === 'NEEDS_REVISION') return 'border-amber-300 bg-amber-50 text-amber-900';
-  if (s === 'REJECTED' || s === 'CANCELLED' || s === 'TERMINAL') {
-    return 'border-red-300 bg-red-50 text-red-900';
+function getStageBadgeClass(status: PublicStageItem['status']): string {
+  switch (status) {
+    case 'completed':
+      return 'border-emerald-300 bg-emerald-50 text-emerald-900';
+    case 'in_progress':
+    case 'waiting':
+      return 'border-[#0F42C0] bg-[#EEF3FD] text-[#1F06AC]';
+    case 'revision':
+      return 'border-amber-300 bg-amber-50 text-amber-900';
+    case 'rejected':
+      return 'border-red-300 bg-red-50 text-red-900';
+    case 'pending':
+    default:
+      return 'border-slate-200 bg-slate-50 text-slate-600';
   }
-  return 'border-slate-200 bg-slate-50 text-slate-600';
 }
 
 export function PesertaTrackingPage() {
@@ -215,7 +216,7 @@ export function PesertaTrackingPage() {
           {items.map((item) => {
             const cfg = getScholarshipFormConfig(item.kategori_jenis);
             const extraEntries = Object.entries(item.data_tambahan_json ?? {}).filter(
-              ([, v]) => Boolean(v && v.trim()),
+              ([, v]) => typeof v === 'string' && v.trim().length > 0,
             );
             const selectedRevFile = revisionFiles[item.id] ?? null;
 
@@ -242,22 +243,17 @@ export function PesertaTrackingPage() {
 
                 <div className="space-y-5 p-5">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    {item.stages.map((st, idx) => {
-                      const stageNum = st.number ?? st.stage ?? idx + 1;
-                      const label = st.label ?? st.title ?? `Tahap 0${stageNum}`;
-                      const stateUpper = st.state.toUpperCase();
-                      const isDone = stateUpper === 'COMPLETED' || stateUpper === 'DONE';
-                      const isRejected =
-                        stateUpper === 'REJECTED' ||
-                        stateUpper === 'CANCELLED' ||
-                        stateUpper === 'TERMINAL';
-                      const isRev =
-                        stateUpper === 'REVISION' || stateUpper === 'NEEDS_REVISION';
+                    {(item.stages ?? []).map((st, idx) => {
+                      const stageNum = st.stage ?? idx + 1;
+                      const label = st.label ?? `Tahap 0${stageNum}`;
+                      const isDone = st.status === 'completed';
+                      const isRejected = st.status === 'rejected';
+                      const isRev = st.status === 'revision';
 
                       return (
                         <div
                           key={`${item.id}-st-${stageNum}`}
-                          className={`rounded-xl border p-3.5 ${getStageBadgeClass(st.state)}`}
+                          className={`rounded-xl border p-3.5 ${getStageBadgeClass(st.status)}`}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono text-[11px] font-bold">
@@ -274,9 +270,9 @@ export function PesertaTrackingPage() {
                             )}
                           </div>
                           <p className="mt-1.5 text-xs font-bold leading-snug">{label}</p>
-                          {st.note || st.detail ? (
+                          {st.description ? (
                             <p className="mt-1 text-[11px] leading-relaxed opacity-90">
-                              {st.note || st.detail}
+                              {st.description}
                             </p>
                           ) : null}
                         </div>
